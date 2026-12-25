@@ -1,6 +1,8 @@
 import type { Job, JobApplication, Notification, Role, User } from "./data";
 
-export const API_BASE_URL = "https://echowk-dev-api.azurewebsites.net";
+export const API_BASE_URL = (
+  import.meta.env.VITE_API_URL || "https://api.15-207-205-202.sslip.io"
+).replace(/\/+$/, "");
 const SESSION_KEY = "echowk.session";
 
 export interface ApiUser {
