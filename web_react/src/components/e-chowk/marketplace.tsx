@@ -21,7 +21,10 @@ import {
   Filter,
   Wrench,
   ChevronRight,
+  Share2,
 } from "lucide-react";
+import { Capacitor } from "@capacitor/core";
+import { Share } from "@capacitor/share";
 import { Button } from "@/components/ui/button";
 import { Switch } from "@/components/ui/switch";
 import {
@@ -40,6 +43,23 @@ import {
 import { useDemo } from "@/lib/e-chowk/store";
 import { skills, hindiSkills, rupees, dateLabel, type Job, type User } from "@/lib/e-chowk/data";
 import { toast } from "sonner";
+
+async function shareItem(title: string, text: string, url: string) {
+  try {
+    if (Capacitor.isNativePlatform()) {
+      await Share.share({ title, text, url, dialogTitle: "Share on E-Chowk" });
+      return;
+    }
+    if (navigator.share) {
+      await navigator.share({ title, text, url });
+      return;
+    }
+    await navigator.clipboard.writeText(`${text}\n${url}`);
+    toast.success("Link copied · लिंक कॉपी हो गया");
+  } catch {
+    // user cancelled share dialog
+  }
+}
 export function VoiceBand({ employer = false }: { employer?: boolean }) {
   return (
     <div className="voice-band">
@@ -434,18 +454,40 @@ export function WorkerCard({ worker, index = 0 }: { worker: User; index?: number
           {rupees(worker.daily_wage)}
           <small> / day</small>
         </span>
-        <Confirm
-          title={`Contact ${worker.full_name}?`}
-          description={`Request contact with ${worker.full_name}, ${worker.skill_category}, at ${rupees(worker.daily_wage)}/day. Contact sharing will require backend permission in the real app.`}
-          trigger={
-            <Button variant="outline" size="sm">
-              <Phone />
-              Call worker
-            </Button>
-          }
-          label="Confirm contact request"
-          onConfirm={() => toast.success("Contact request logged · कॉल रिक्वेस्ट")}
-        />
+        <div className="flex items-center gap-1.5">
+          {worker.phone_number ? (
+            <>
+              <Button asChild variant="outline" size="sm">
+                <a href={`tel:+91${worker.phone_number.replace(/\D/g, "").slice(-10)}`}>
+                  <Phone />
+                  Call
+                </a>
+              </Button>
+              <Button asChild variant="outline" size="sm" aria-label="WhatsApp worker">
+                <a
+                  href={`https://wa.me/91${worker.phone_number.replace(/\D/g, "").slice(-10)}?text=${encodeURIComponent(`Namaste ${worker.full_name}, I found your profile on E-Chowk.`)}`}
+                  target="_blank"
+                  rel="noreferrer"
+                >
+                  <MessageCircle />
+                </a>
+              </Button>
+            </>
+          ) : (
+            <Confirm
+              title={`Contact ${worker.full_name}?`}
+              description={`Request contact with ${worker.full_name}, ${worker.skill_category}, at ${rupees(worker.daily_wage)}/day.`}
+              trigger={
+                <Button variant="outline" size="sm">
+                  <Phone />
+                  Call worker
+                </Button>
+              }
+              label="Confirm contact request"
+              onConfirm={() => toast.success("Contact request logged · कॉल रिक्वेस्ट")}
+            />
+          )}
+        </div>
       </div>
     </article>
   );
@@ -589,7 +631,6 @@ export function FindWorkers() {
       <div className="mt-6">
         <DemoNote>
           Verified worker profiles and ratings from the live E-Chowk marketplace.
-          not a live call.
         </DemoNote>
       </div>
     </AppShell>
@@ -800,9 +841,26 @@ export function JobDetails({ jobId }: { jobId: string }) {
         title={job.title}
         hindi={`${job.required_skill} · ${hindiSkills[job.required_skill]} · ${job.location}`}
         action={
-          <Pill tone={job.status === "open" ? "success" : "neutral"}>
-            {job.status.replace("_", " ").toUpperCase()}
-          </Pill>
+          <div className="flex items-center gap-2">
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              onClick={() =>
+                void shareItem(
+                  job.title,
+                  `${job.title} (${job.required_skill}) · ${rupees(job.offered_wage)}/day · ${job.location} — E-Chowk`,
+                  `https://echowk.15-207-205-202.sslip.io/jobs/${job.id}`,
+                )
+              }
+            >
+              <Share2 className="h-3.5 w-3.5" />
+              Share
+            </Button>
+            <Pill tone={job.status === "open" ? "success" : "neutral"}>
+              {job.status.replace("_", " ").toUpperCase()}
+            </Pill>
+          </div>
         }
       />
       <div className="details-grid">

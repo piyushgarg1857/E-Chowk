@@ -82,8 +82,9 @@
   - `/privacy`, `/terms`, और `/support` पेज बनाकर `SiteFooter` में लिंक किए (पुराने `"Flutter"` / `"UI prototype"` लेबल्स भी हटाए)।
 - [ ] **P2.3 — Profile Photos / Work Portfolio Upload (AWS S3):**
   - निजी/सीमित S3 बकेट या pre-signed URLs से कारीगर की प्रोफ़ाइल फ़ोटो और काम की फ़ोटो अपलोड।
-- [ ] **P2.4 — SEO & Web Performance:**
-  - `og:image`, `favicon`, `manifest.json` (PWA install prompt), और बड़े Shiki/Mermaid बंडल्स को lazy-load करना ताकि वेब पेज सुपरफ़ास्ट खुले।
+- [x] **P2.4 — SEO & Web Performance:**
+  - `favicon.png`, `manifest.json`, `theme-color`, `apple-touch-icon` (PWA installable) जोड़े।
+  - [ ] बड़े Shiki/Mermaid बंडल्स को lazy-load करना।
 - [ ] **P2.5 — Automated Backups & Monitoring:**
   - CloudWatch alarms (EC2 CPU/disk/health), uptime check, और RDS snapshot retention वेरिफाई करना।
 
@@ -103,8 +104,8 @@
   - असली Android डिवाइस पर `/voice` माइक परमिशन prompt और Speech Recognition टेस्ट करना (जरूरत हो तो native speech plugin जोड़ना)।
 - [ ] **P3.4 — Push Notifications (FCM):**
   - `@capacitor/push-notifications` + Firebase Cloud Messaging जोड़ना (नए काम / आवेदन / पेमेंट के रियल-टाइम अलर्ट)।
-- [ ] **P3.5 — Native Sharing & Direct Call/WhatsApp Actions:**
-  - जॉब पोस्ट और वर्कर प्रोफ़ाइल शेयर करने के लिए `@capacitor/share`, और `tel:` / `https://wa.me/` डायरेक्ट बटन।
+- [x] **P3.5 — Native Sharing & Direct Call/WhatsApp Actions:**
+  - जॉब पोस्ट शेयर करने के लिए `@capacitor/share` (with Web Share / clipboard fallback) और वर्कर कार्ड्स पर डायरेक्ट `tel:` / `https://wa.me/` बटन जोड़े।
 - [ ] **P3.6 — Google Play Store Release:**
   - Keystore (`echowk-upload-key.jks`) का सुरक्षित ऑफलाइन/ड्राइव बैकअप वेरिफाई करना।
   - Data Safety form, screenshots, privacy policy URL और signed `.aab` (`echowk-react-signed-aab`) अपलोड करना।

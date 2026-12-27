@@ -87,6 +87,7 @@ export const Route = createRootRouteWithContext<{ queryClient: QueryClient }>()(
       { title: "E-Chowk | ई-चौक" },
       { name: "description", content: "Voice-first work and workers marketplace for India." },
       { name: "author", content: "E-Chowk" },
+      { name: "theme-color", content: "#0f172a" },
       { property: "og:title", content: "E-Chowk | ई-चौक" },
       {
         property: "og:description",
@@ -101,6 +102,8 @@ export const Route = createRootRouteWithContext<{ queryClient: QueryClient }>()(
         href: appCss,
       },
       { rel: "icon", href: "/favicon.png", type: "image/png" },
+      { rel: "apple-touch-icon", href: "/favicon.png" },
+      { rel: "manifest", href: "/manifest.json" },
       {
         rel: "stylesheet",
         href: "https://fonts.googleapis.com/css2?family=Manrope:wght@400;500;600;700;800&family=Noto+Sans+Devanagari:wght@400;500;600;700&display=swap",
