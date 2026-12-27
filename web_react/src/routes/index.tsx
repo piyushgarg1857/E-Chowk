@@ -30,6 +30,7 @@ import {
 import { useDemo } from "@/lib/e-chowk/store";
 import { pageHead, skills } from "@/lib/e-chowk/data";
 import { api, ApiError, type Session } from "@/lib/e-chowk/api";
+import { isFirebaseConfigured, signInWithGoogle } from "@/lib/e-chowk/firebase";
 import { toast } from "sonner";
 import workersPhoto from "@/assets/workers.jpg";
 export const Route = createFileRoute("/")({
@@ -46,9 +47,10 @@ function Home() {
   const { jobs, setRole, live, currentUser, role, signIn, signOut } = useDemo();
   const [skill, setSkill] = useState("All");
   const [phone, setPhone] = useState("");
+  const [email, setEmail] = useState("");
   const [otp, setOtp] = useState("");
   const [loginStep, setLoginStep] = useState<"phone" | "otp">("phone");
-  const [loginChannel, setLoginChannel] = useState<"sms" | "whatsapp">("sms");
+  const [loginChannel, setLoginChannel] = useState<"sms" | "whatsapp" | "email">("email");
   const [busy, setBusy] = useState(false);
   const [loginError, setLoginError] = useState("");
 
@@ -78,6 +80,25 @@ function Home() {
     e.preventDefault();
     setLoginError("");
     if (loginStep === "phone") {
+      if (loginChannel === "email") {
+        const cleanEmail = email.trim().toLowerCase();
+        if (!cleanEmail || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(cleanEmail)) {
+          setLoginError("Enter a valid email address");
+          return;
+        }
+        setBusy(true);
+        try {
+          const res = await api.sendEmailOtp(cleanEmail);
+          setLoginStep("otp");
+          toast.success(res.message || "Email OTP sent · ईमेल पर कोड भेजा गया");
+        } catch (err) {
+          setLoginError(err instanceof ApiError ? err.message : "Failed to send Email OTP");
+        } finally {
+          setBusy(false);
+        }
+        return;
+      }
+
       if (!/^[6-9]\d{9}$/.test(phone)) {
         setLoginError("Enter valid 10-digit Indian mobile number");
         return;
@@ -99,7 +120,10 @@ function Home() {
       }
       setBusy(true);
       try {
-        const res = await api.verifyOtp(`+91${phone}`, otp);
+        const res =
+          loginChannel === "email"
+            ? await api.verifyEmailOtp(email.trim().toLowerCase(), otp)
+            : await api.verifyOtp(`+91${phone}`, otp);
         const r = res as unknown as Record<string, unknown>;
         const token = String(r["access_token"] ?? r["accessToken"] ?? "");
         if (!token || !r["user"]) throw new ApiError("Sign-in failed", 500);
@@ -114,6 +138,29 @@ function Home() {
       } finally {
         setBusy(false);
       }
+    }
+  };
+
+  const handleGoogleQuickLogin = async () => {
+    setLoginError("");
+    setBusy(true);
+    try {
+      const cred = await signInWithGoogle();
+      const idToken = await cred.user.getIdToken();
+      const res = await api.googleLogin({ idToken });
+      const r = res as unknown as Record<string, unknown>;
+      const token = String(r["access_token"] ?? r["accessToken"] ?? "");
+      if (!token || !r["user"]) throw new ApiError("Sign-in failed", 500);
+      const s = { access_token: token, user: r["user"] as Session["user"] };
+      signIn(s);
+      const userRole = (s.user.role as "worker" | "employer") || "worker";
+      setRole(userRole);
+      toast.success("Signed in with Google · स्वागत है");
+      void navigate({ to: userRole === "worker" ? "/worker" : "/employer" });
+    } catch (err) {
+      setLoginError(err instanceof ApiError ? err.message : err instanceof Error ? err.message : "Google sign-in failed");
+    } finally {
+      setBusy(false);
     }
   };
 
@@ -238,45 +285,66 @@ function Home() {
                   </div>
 
                   {loginStep === "phone" && (
-                    <div className="flex items-center gap-2 mb-2">
+                    <div className="flex items-center gap-1.5 mb-2">
+                      <button
+                        type="button"
+                        onClick={() => setLoginChannel("email")}
+                        className={`flex-1 py-1 px-2 rounded text-xs font-medium flex items-center justify-center gap-1 border transition-all ${
+                          loginChannel === "email"
+                            ? "bg-primary text-primary-foreground border-primary shadow-sm"
+                            : "bg-muted/50 text-muted-foreground border-transparent hover:bg-muted"
+                        }`}
+                      >
+                        <span>📧</span> Email OTP
+                      </button>
                       <button
                         type="button"
                         onClick={() => setLoginChannel("sms")}
-                        className={`flex-1 py-1 px-2.5 rounded text-xs font-medium flex items-center justify-center gap-1.5 border transition-all ${
+                        className={`flex-1 py-1 px-2 rounded text-xs font-medium flex items-center justify-center gap-1 border transition-all ${
                           loginChannel === "sms"
                             ? "bg-primary text-primary-foreground border-primary shadow-sm"
                             : "bg-muted/50 text-muted-foreground border-transparent hover:bg-muted"
                         }`}
                       >
-                        <span>📲</span> SMS OTP
+                        <span>📲</span> SMS
                       </button>
                       <button
                         type="button"
                         onClick={() => setLoginChannel("whatsapp")}
-                        className={`flex-1 py-1 px-2.5 rounded text-xs font-medium flex items-center justify-center gap-1.5 border transition-all ${
+                        className={`flex-1 py-1 px-2 rounded text-xs font-medium flex items-center justify-center gap-1 border transition-all ${
                           loginChannel === "whatsapp"
                             ? "bg-emerald-600 text-white border-emerald-600 shadow-sm"
                             : "bg-muted/50 text-muted-foreground border-transparent hover:bg-muted"
                         }`}
                       >
-                        <span>💬</span> WhatsApp OTP
+                        <span>💬</span> WhatsApp
                       </button>
                     </div>
                   )}
 
                   <form onSubmit={handlePhoneSubmit} className="flex flex-col sm:flex-row items-center gap-2">
                     {loginStep === "phone" ? (
-                      <div className="auth-phone flex-1 w-full">
-                        <span>🇮🇳 +91</span>
+                      loginChannel === "email" ? (
                         <input
-                          type="tel"
-                          maxLength={10}
-                          placeholder="Enter 10-digit mobile"
-                          value={phone}
-                          onChange={(e) => setPhone(e.target.value.replace(/\D/g, ""))}
-                          className="text-xs"
+                          type="email"
+                          placeholder="Enter email for OTP (AWS SES)"
+                          value={email}
+                          onChange={(e) => setEmail(e.target.value)}
+                          className="input text-xs flex-1 w-full"
                         />
-                      </div>
+                      ) : (
+                        <div className="auth-phone flex-1 w-full">
+                          <span>🇮🇳 +91</span>
+                          <input
+                            type="tel"
+                            maxLength={10}
+                            placeholder="Enter 10-digit mobile"
+                            value={phone}
+                            onChange={(e) => setPhone(e.target.value.replace(/\D/g, ""))}
+                            className="text-xs"
+                          />
+                        </div>
+                      )
                     ) : (
                       <input
                         type="text"
@@ -305,6 +373,18 @@ function Home() {
                       </Button>
                     )}
                   </form>
+                  {loginStep === "phone" && isFirebaseConfigured() && (
+                    <Button
+                      type="button"
+                      variant="outline"
+                      size="sm"
+                      disabled={busy}
+                      onClick={() => void handleGoogleQuickLogin()}
+                      className="w-full mt-2 text-xs"
+                    >
+                      <span>🔵</span> Continue with Google
+                    </Button>
+                  )}
                   {loginError && <p className="text-destructive text-xs mt-1.5">{loginError}</p>}
                   <p className="text-[11px] text-muted-foreground mt-2">
                     💡 Client Demo: Any number works with demo OTP <strong className="text-foreground">123456</strong> without SMS delay.

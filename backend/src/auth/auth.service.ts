@@ -3,19 +3,24 @@ import { InjectRepository } from '@nestjs/typeorm';
 import { Repository } from 'typeorm';
 import { User } from './user.entity';
 import * as twilio from 'twilio';
+import { SESClient, SendEmailCommand } from '@aws-sdk/client-ses';
 import { AuthTokenService } from './auth-token.service';
-import { FirebaseLoginDto } from './dto/auth.dto';
+import { FirebaseLoginDto, GoogleLoginDto } from './dto/auth.dto';
 
 interface VolatileOtp {
   code: string;
   expiresAt: number;
-  channel: 'sms' | 'whatsapp';
+  channel: 'sms' | 'whatsapp' | 'email';
 }
 
 @Injectable()
 export class AuthService {
   private readonly twilioClient?: twilio.Twilio;
+  private readonly sesClient = new SESClient({
+    region: process.env.AWS_REGION || process.env.AWS_DEFAULT_REGION || 'ap-south-1',
+  });
   private readonly volatileOtps = new Map<string, VolatileOtp>();
+  private readonly volatileEmailOtps = new Map<string, VolatileOtp>();
 
   constructor(
     @InjectRepository(User) private readonly userRepository: Repository<User>,
@@ -164,6 +169,144 @@ export class AuthService {
       if (dto.fullName && (!user.full_name || user.full_name === 'E-Chowk User')) {
         user.full_name = dto.fullName;
       }
+    }
+
+    user.phone_verified_at = new Date();
+    user.last_seen_at = new Date();
+    user.is_active = true;
+    user = await this.userRepository.save(user);
+
+    return {
+      success: true,
+      access_token: this.tokens.sign({ sub: user.id, role: user.role }),
+      user: this.publicUser(user),
+    };
+  }
+
+  async sendEmailOtp(rawEmail: string) {
+    const email = (rawEmail || '').trim().toLowerCase();
+    if (!email || !email.includes('@')) {
+      throw new BadRequestException('Valid email address is required');
+    }
+
+    const code = Math.floor(100000 + Math.random() * 900000).toString();
+    this.volatileEmailOtps.set(email, {
+      code,
+      expiresAt: Date.now() + 10 * 60 * 1000, // 10 minutes
+      channel: 'email',
+    });
+
+    const fromEmail = process.env.SES_FROM_EMAIL?.trim() || 'piyushgarg8764@gmail.com';
+    try {
+      await this.sesClient.send(
+        new SendEmailCommand({
+          Source: `E-Chowk <${fromEmail}>`,
+          Destination: { ToAddresses: [email] },
+          Message: {
+            Subject: { Data: `E-Chowk Login OTP: ${code}`, Charset: 'UTF-8' },
+            Body: {
+              Text: {
+                Data: `Namaste!\n\nAapka E-Chowk login OTP code hai: ${code}\n\nYeh code 10 minute ke liye valid hai. Kisi ke saath share na karein.\n\n- Team E-Chowk`,
+                Charset: 'UTF-8',
+              },
+              Html: {
+                Data: `<div style="font-family:sans-serif;max-width:420px;margin:auto;padding:20px;border:1px solid #e5e7eb;border-radius:12px;">
+                  <h2 style="margin:0 0 8px;color:#0f172a;">E-Chowk Login OTP</h2>
+                  <p style="color:#475569;margin:0 0 16px;">Namaste! Apna login verify karne ke liye yeh 6-digit code daalein:</p>
+                  <div style="font-size:28px;font-weight:700;letter-spacing:6px;padding:12px 16px;background:#f8fafc;border-radius:8px;text-align:center;color:#0f172a;">${code}</div>
+                  <p style="color:#64748b;font-size:12px;margin:16px 0 0;">Yeh code 10 minute ke liye valid hai.</p>
+                </div>`,
+                Charset: 'UTF-8',
+              },
+            },
+          },
+        }),
+      );
+      return {
+        success: true,
+        message: `OTP sent to ${email} via Amazon SES`,
+        channel: 'email',
+      };
+    } catch (err: any) {
+      const msg = String(err?.message || err);
+      console.warn('[SES Email OTP Error]', msg);
+      if (msg.toLowerCase().includes('not verified')) {
+        throw new BadRequestException(
+          `SES Sandbox: ${email} is not verified yet in AWS SES. Use verified email or Google Sign-In.`,
+        );
+      }
+      throw new BadRequestException('Could not send email OTP. Please try Google Sign-In or Demo OTP.');
+    }
+  }
+
+  async verifyEmailOtp(rawEmail: string, otp: string) {
+    const email = (rawEmail || '').trim().toLowerCase();
+    const cached = this.volatileEmailOtps.get(email);
+    const isDemoBypass = otp === '123456' && email.endsWith('@echowk.demo');
+
+    if (!isDemoBypass && (!cached || cached.expiresAt <= Date.now() || cached.code !== otp)) {
+      throw new UnauthorizedException('Invalid or expired Email OTP (अमान्य या समाप्त OTP)');
+    }
+    this.volatileEmailOtps.delete(email);
+
+    let user = await this.userRepository.findOne({ where: { email } });
+    if (!user) {
+      const nameGuess = email.split('@')[0]?.replace(/[._-]+/g, ' ') || 'E-Chowk User';
+      user = this.userRepository.create({
+        email,
+        full_name: nameGuess,
+        role: 'worker',
+        registration_source: 'email',
+        is_available: true,
+      });
+    }
+    user.phone_verified_at = new Date();
+    user.last_seen_at = new Date();
+    user.is_active = true;
+    user = await this.userRepository.save(user);
+
+    return {
+      success: true,
+      access_token: this.tokens.sign({ sub: user.id, role: user.role }),
+      user: this.publicUser(user),
+    };
+  }
+
+  async verifyGoogleLogin(dto: GoogleLoginDto) {
+    const apiKey = process.env.FIREBASE_WEB_API_KEY?.trim();
+    if (!apiKey) {
+      throw new BadRequestException('Google/Firebase backend verification is not configured');
+    }
+
+    const res = await fetch(
+      `https://identitytoolkit.googleapis.com/v1/accounts:lookup?key=${encodeURIComponent(apiKey)}`,
+      {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ idToken: dto.idToken }),
+      },
+    );
+
+    const payload: any = await res.json().catch(() => null);
+    const fbUser = payload?.users?.[0];
+    if (!res.ok || !fbUser?.email) {
+      throw new UnauthorizedException('Invalid or expired Google sign-in token');
+    }
+
+    const email = String(fbUser.email).trim().toLowerCase();
+    const displayName = String(fbUser.displayName || '').trim() || email.split('@')[0] || 'E-Chowk User';
+
+    let user = await this.userRepository.findOne({ where: { email } });
+    if (!user) {
+      user = this.userRepository.create({
+        email,
+        full_name: displayName,
+        role: dto.role || 'worker',
+        registration_source: 'google',
+        is_available: true,
+      });
+    } else if (!user.full_name || user.full_name === 'E-Chowk User') {
+      user.full_name = displayName;
     }
 
     user.phone_verified_at = new Date();

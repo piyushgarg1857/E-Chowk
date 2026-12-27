@@ -53,6 +53,7 @@ import {
   setupRecaptcha,
   sendFirebaseOtp,
   confirmFirebaseOtp,
+  signInWithGoogle,
 } from "@/lib/e-chowk/firebase";
 export function Login() {
   const navigate = useNavigate();
@@ -64,13 +65,46 @@ export function Login() {
     toast.error(msg);
   };
   const [step, setStep] = useState<"phone" | "otp" | "role">("phone");
-  const [channel, setChannel] = useState<"sms" | "whatsapp">("sms");
+  const [channel, setChannel] = useState<"sms" | "whatsapp" | "email">("email");
   const [confirmationResult, setConfirmationResult] = useState<any>(null);
   const [phone, setPhone] = useState("");
+  const [email, setEmail] = useState("");
   const [otp, setOtp] = useState("");
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
   const [chosen, setChosen] = useState<Role>("worker");
+
+  const completeSignIn = (res: unknown) => {
+    const r = res as unknown as Record<string, unknown>;
+    const token = String(r["access_token"] ?? r["accessToken"] ?? "");
+    if (!token || !r["user"]) throw new ApiError("Unexpected sign-in response.", 500);
+    const s = { access_token: token, user: r["user"] as Session["user"] };
+    if (s.user.role === "worker" || s.user.role === "employer") {
+      signIn(s);
+      setRole(s.user.role);
+      toast.success("Signed in · स्वागत है");
+      void navigate({ to: s.user.role === "worker" ? "/worker" : "/employer" });
+    } else {
+      setPending(s);
+      signIn(s);
+      setStep("role");
+    }
+  };
+
+  const handleGoogleLogin = async () => {
+    setError("");
+    setBusy(true);
+    try {
+      const cred = await signInWithGoogle();
+      const idToken = await cred.user.getIdToken();
+      const res = await api.googleLogin({ idToken });
+      completeSignIn(res);
+    } catch (e) {
+      fail(e);
+    } finally {
+      setBusy(false);
+    }
+  };
 
   const quickDemoLogin = async (demoPhone: string, targetRole: Role) => {
     setError("");
@@ -126,44 +160,63 @@ export function Login() {
           </h1>
           <p className="muted small">
             {step === "phone"
-              ? "नमस्ते! अपना मोबाइल नंबर डालिए।"
+              ? channel === "email"
+                ? "अपना ईमेल डालें (Amazon SES से असली OTP आएगा) या Google से लॉगिन करें।"
+                : "नमस्ते! अपना मोबाइल नंबर डालिए।"
               : step === "otp"
-                ? `SMS में आया कोड डालिए। Sent to +91 ${phone}.`
+                ? channel === "email"
+                  ? `ईमेल में आया 6-अंकों का कोड डालिए। Sent to ${email}.`
+                  : `SMS में आया कोड डालिए। Sent to +91 ${phone}.`
                 : "आप काम ढूँढ रहे हैं या कामगार?"}
           </p>
           <div className="mt-5">
             <DemoNote>
               {step === "otp"
-                ? `Code is valid for a few minutes · ${channel === "whatsapp" ? "WhatsApp पर भेजा गया है" : "SMS से भेजा गया है"}`
-                : isFirebaseConfigured()
-                  ? "Google Firebase sends real SMS to your Indian mobile · असली SMS आएगा।"
-                  : "Choose SMS (Firebase) or WhatsApp to get your 6-digit verification code."}
+                ? `Code is valid for a few minutes · ${
+                    channel === "email"
+                      ? "Email पर भेजा गया है"
+                      : channel === "whatsapp"
+                        ? "WhatsApp पर भेजा गया है"
+                        : "SMS से भेजा गया है"
+                  }`
+                : "Email OTP (AWS SES), Google Sign-In, या SMS/WhatsApp चुनें।"}
             </DemoNote>
           </div>
           <div id="recaptcha-container"></div>
           {step === "phone" && (
-            <div className="flex items-center gap-2 mt-4 mb-2">
+            <div className="flex items-center gap-1.5 mt-4 mb-2">
+              <button
+                type="button"
+                onClick={() => setChannel("email")}
+                className={`flex-1 py-1.5 px-2 rounded text-xs font-semibold flex items-center justify-center gap-1 border transition-all ${
+                  channel === "email"
+                    ? "bg-primary text-primary-foreground border-primary shadow-sm"
+                    : "bg-muted/50 text-muted-foreground border-transparent hover:bg-muted"
+                }`}
+              >
+                <span>📧</span> Email OTP
+              </button>
               <button
                 type="button"
                 onClick={() => setChannel("sms")}
-                className={`flex-1 py-1.5 px-3 rounded text-xs font-semibold flex items-center justify-center gap-1.5 border transition-all ${
+                className={`flex-1 py-1.5 px-2 rounded text-xs font-semibold flex items-center justify-center gap-1 border transition-all ${
                   channel === "sms"
                     ? "bg-primary text-primary-foreground border-primary shadow-sm"
                     : "bg-muted/50 text-muted-foreground border-transparent hover:bg-muted"
                 }`}
               >
-                <span>📲</span> SMS OTP {isFirebaseConfigured() ? "(Firebase)" : ""}
+                <span>📲</span> SMS
               </button>
               <button
                 type="button"
                 onClick={() => setChannel("whatsapp")}
-                className={`flex-1 py-1.5 px-3 rounded text-xs font-semibold flex items-center justify-center gap-1.5 border transition-all ${
+                className={`flex-1 py-1.5 px-2 rounded text-xs font-semibold flex items-center justify-center gap-1 border transition-all ${
                   channel === "whatsapp"
                     ? "bg-emerald-600 text-white border-emerald-600 shadow-sm"
                     : "bg-muted/50 text-muted-foreground border-transparent hover:bg-muted"
                 }`}
               >
-                <span>💬</span> WhatsApp OTP
+                <span>💬</span> WhatsApp
               </button>
             </div>
           )}
@@ -173,6 +226,24 @@ export function Login() {
                 e.preventDefault();
                 setError("");
                 if (step === "phone") {
+                  if (channel === "email") {
+                    const cleanEmail = email.trim().toLowerCase();
+                    if (!cleanEmail || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(cleanEmail)) {
+                      setError("Enter a valid email address.");
+                      return;
+                    }
+                    setBusy(true);
+                    api
+                      .sendEmailOtp(cleanEmail)
+                      .then((r) => {
+                        setStep("otp");
+                        toast.success(r.message || "Email OTP sent · ईमेल पर कोड भेजा गया");
+                      })
+                      .catch(fail)
+                      .finally(() => setBusy(false));
+                    return;
+                  }
+
                   if (!/^[6-9]\d{9}$/.test(phone)) {
                     setError("Enter a valid 10-digit Indian mobile number.");
                     return;
@@ -221,26 +292,20 @@ export function Login() {
                     setError("Enter the 6-digit code.");
                     return;
                   }
+                  if (channel === "email") {
+                    setBusy(true);
+                    api
+                      .verifyEmailOtp(email.trim().toLowerCase(), otp)
+                      .then(completeSignIn)
+                      .catch(fail)
+                      .finally(() => setBusy(false));
+                    return;
+                  }
+
                   setBusy(true);
                   const formattedPhone = `+91${phone}`;
 
-                  const handleSuccess = (res: unknown) => {
-                    const r = res as unknown as Record<string, unknown>;
-                    const token = String(r["access_token"] ?? r["accessToken"] ?? "");
-                    if (!token || !r["user"])
-                      throw new ApiError("Unexpected sign-in response.", 500);
-                    const s = { access_token: token, user: r["user"] as Session["user"] };
-                    if (s.user.role === "worker" || s.user.role === "employer") {
-                      signIn(s);
-                      setRole(s.user.role);
-                      toast.success("Signed in · स्वागत है");
-                      void navigate({ to: s.user.role === "worker" ? "/worker" : "/employer" });
-                    } else {
-                      setPending(s);
-                      signIn(s);
-                      setStep("role");
-                    }
-                  };
+                  const handleSuccess = completeSignIn;
 
                   if (confirmationResult && otp !== "123456" && otp !== "000000") {
                     confirmFirebaseOtp(confirmationResult, otp)
@@ -271,22 +336,36 @@ export function Login() {
               }}
             >
               {step === "phone" ? (
-                <label className="form-field">
-                  <span>Mobile number · मोबाइल नंबर</span>
-                  <div className="auth-phone">
-                    <span>🇮🇳 +91</span>
+                channel === "email" ? (
+                  <label className="form-field">
+                    <span>Email address · ईमेल पता</span>
                     <input
-                      aria-label="Indian mobile number"
-                      type="tel"
-                      inputMode="numeric"
-                      autoComplete="tel-national"
-                      maxLength={10}
-                      placeholder="98765 43210"
-                      value={phone}
-                      onChange={(e) => setPhone(e.target.value.replace(/\D/g, ""))}
+                      aria-label="Email address"
+                      type="email"
+                      autoComplete="email"
+                      placeholder="name@example.com"
+                      value={email}
+                      onChange={(e) => setEmail(e.target.value)}
                     />
-                  </div>
-                </label>
+                  </label>
+                ) : (
+                  <label className="form-field">
+                    <span>Mobile number · मोबाइल नंबर</span>
+                    <div className="auth-phone">
+                      <span>🇮🇳 +91</span>
+                      <input
+                        aria-label="Indian mobile number"
+                        type="tel"
+                        inputMode="numeric"
+                        autoComplete="tel-national"
+                        maxLength={10}
+                        placeholder="98765 43210"
+                        value={phone}
+                        onChange={(e) => setPhone(e.target.value.replace(/\D/g, ""))}
+                      />
+                    </div>
+                  </label>
+                )
               ) : (
                 <label className="form-field">
                   <span>6-digit OTP · सत्यापन कोड</span>
@@ -315,6 +394,17 @@ export function Login() {
                     : "Verify · पुष्टि करें"}
                 <ArrowRight />
               </Button>
+              {step === "phone" && isFirebaseConfigured() && (
+                <Button
+                  type="button"
+                  variant="outline"
+                  className="w-full mt-2.5"
+                  disabled={busy}
+                  onClick={() => void handleGoogleLogin()}
+                >
+                  <span>🔵</span> Continue with Google · Google से लॉगिन करें
+                </Button>
+              )}
               {step === "otp" && (
                 <div className="between mt-3">
                   <Button
@@ -326,7 +416,7 @@ export function Login() {
                       setOtp("");
                     }}
                   >
-                    Change number
+                    {channel === "email" ? "Change email" : "Change number"}
                   </Button>
                   <Button
                     variant="link"
@@ -335,8 +425,11 @@ export function Login() {
                     disabled={busy}
                     onClick={() => {
                       setBusy(true);
-                      api
-                        .sendOtp(`+91${phone}`)
+                      const resendPromise =
+                        channel === "email"
+                          ? api.sendEmailOtp(email.trim().toLowerCase())
+                          : api.sendOtp(`+91${phone}`, channel);
+                      resendPromise
                         .then(() => toast.success("New code sent · नया कोड भेजा"))
                         .catch(fail)
                         .finally(() => setBusy(false));

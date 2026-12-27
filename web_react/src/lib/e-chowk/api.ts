@@ -188,6 +188,16 @@ export const api = {
     request<Session>("/auth/verify-otp", { method: "POST", body: { phone, otp }, auth: false }),
   firebaseLogin: (body: { phone: string; idToken?: string; role?: Role; fullName?: string }) =>
     request<Session>("/auth/firebase-login", { method: "POST", body, auth: false }),
+  sendEmailOtp: (email: string) =>
+    request<{ success: boolean; message: string; channel?: string }>("/auth/send-email-otp", {
+      method: "POST",
+      body: { email },
+      auth: false,
+    }),
+  verifyEmailOtp: (email: string, otp: string) =>
+    request<Session>("/auth/verify-email-otp", { method: "POST", body: { email, otp }, auth: false }),
+  googleLogin: (body: { idToken: string; role?: Role }) =>
+    request<Session>("/auth/google-login", { method: "POST", body, auth: false }),
   setRole: (role: Role) =>
     request<Partial<Session> & { user?: ApiUser }>("/auth/role", {
       method: "PATCH",

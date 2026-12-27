@@ -5,8 +5,11 @@ export class User {
   @PrimaryGeneratedColumn('uuid')
   id: string;
 
-  @Column({ type: 'varchar', unique: true, length: 15 })
-  phone_number: string;
+  @Column({ type: 'varchar', unique: true, length: 15, nullable: true })
+  phone_number: string | null;
+
+  @Column({ type: 'varchar', unique: true, length: 255, nullable: true })
+  email: string | null;
 
   @Column({ type: 'varchar', length: 100, nullable: true })
   full_name: string;

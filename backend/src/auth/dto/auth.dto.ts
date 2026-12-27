@@ -1,4 +1,4 @@
-import { IsNotEmpty, IsString, Matches, Length, IsOptional, IsIn } from 'class-validator';
+import { IsEmail, IsNotEmpty, IsString, Matches, Length, IsOptional, IsIn } from 'class-validator';
 
 export class SendOtpDto {
   @IsString()
@@ -47,4 +47,31 @@ export class FirebaseLoginDto {
   @IsOptional()
   @IsString()
   fullName?: string;
+}
+
+export class SendEmailOtpDto {
+  @IsEmail()
+  @IsNotEmpty()
+  email!: string;
+}
+
+export class VerifyEmailOtpDto {
+  @IsEmail()
+  @IsNotEmpty()
+  email!: string;
+
+  @IsString()
+  @Length(4, 8)
+  otp!: string;
+}
+
+export class GoogleLoginDto {
+  @IsString()
+  @IsNotEmpty()
+  idToken!: string;
+
+  @IsOptional()
+  @IsString()
+  @IsIn(['worker', 'employer'])
+  role?: 'worker' | 'employer';
 }

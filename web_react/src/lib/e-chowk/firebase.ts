@@ -1,8 +1,10 @@
 import { initializeApp, getApps, getApp, type FirebaseApp } from "firebase/app";
 import {
   getAuth,
+  GoogleAuthProvider,
   RecaptchaVerifier,
   signInWithPhoneNumber,
+  signInWithPopup,
   type Auth,
   type ConfirmationResult,
   type UserCredential,
@@ -89,4 +91,14 @@ export async function confirmFirebaseOtp(
   code: string
 ): Promise<UserCredential> {
   return confirmation.confirm(code);
+}
+
+export async function signInWithGoogle(): Promise<UserCredential> {
+  const currentAuth = getFirebaseAuth();
+  if (!currentAuth) {
+    throw new Error("Firebase is not configured yet.");
+  }
+  const provider = new GoogleAuthProvider();
+  provider.setCustomParameters({ prompt: "select_account" });
+  return signInWithPopup(currentAuth, provider);
 }

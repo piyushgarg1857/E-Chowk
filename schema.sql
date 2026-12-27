@@ -3,7 +3,8 @@ CREATE EXTENSION IF NOT EXISTS pgcrypto;
 
 CREATE TABLE IF NOT EXISTS users (
   id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
-  phone_number VARCHAR(15) UNIQUE NOT NULL,
+  phone_number VARCHAR(15) UNIQUE,
+  email VARCHAR(255) UNIQUE,
   full_name VARCHAR(100),
   role VARCHAR(20) CHECK (role IN ('worker','employer','admin')) NOT NULL DEFAULT 'worker',
   skill_category VARCHAR(50),
@@ -11,7 +12,7 @@ CREATE TABLE IF NOT EXISTS users (
   is_available BOOLEAN NOT NULL DEFAULT true,
   rating FLOAT NOT NULL DEFAULT 0,
   current_location VARCHAR(200),
-  registration_source VARCHAR(20) CHECK (registration_source IN ('voice','whatsapp','app','sms','demo','firebase_sms')),
+  registration_source VARCHAR(20) CHECK (registration_source IN ('voice','whatsapp','app','sms','demo','firebase_sms','email','google')),
   phone_verified_at TIMESTAMPTZ,
   last_seen_at TIMESTAMPTZ,
   is_active BOOLEAN NOT NULL DEFAULT true,
