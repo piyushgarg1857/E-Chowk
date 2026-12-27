@@ -66,9 +66,8 @@
 - [ ] **P1.3 — Admin Panel Real Protection & Access:**
   - अपना असली अकाउंट (`piyushgarg8764@gmail.com` / `+918764336371`) RDS में `admin` रोल के लिए कॉन्फ़िगर करना (या dedicated admin account)।
   - `/admin/*` पेजों पर सभी रियल मेट्रिक्स, यूज़र मैनेजमेंट, जॉब मॉडरेशन और ऑडिट लॉग्स वेरिफाई करना।
-- [ ] **P1.4 — Security Hardening (Backend):**
-  - `auth/send-email-otp` और `auth/send-otp` पर Rate Limiting (spam/abuse रोकथाम, e.g., `@nestjs/throttler`)।
-  - Input validation, secure HTTP headers (`helmet`), और structured error messages।
+- [x] **P1.4 — Security Hardening (Backend):**
+  - `backend/src/main.ts` में OTP endpoints पर Rate Limiting (5 send/min, 10 verify/min per IP → `HTTP 429`) और Security Headers (`X-Content-Type-Options`, `X-Frame-Options`, `Referrer-Policy`, `HSTS`) जोड़े।
 - [ ] **P1.5 — Full Hindi + English Language Consistency:**
   - हर स्क्रीन पर यूज़र-फ़्रेंडली हिंदी/English लेबल्स और स्पष्ट error toasts (कोई अंग्रेज़ी तकनीकी एरर यूज़र को न दिखे)।
 
