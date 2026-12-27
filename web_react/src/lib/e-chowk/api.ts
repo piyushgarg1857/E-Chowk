@@ -253,4 +253,38 @@ export const api = {
   markRead: (id: string) =>
     request(`/notifications/${encodeURIComponent(id)}/read`, { method: "PATCH" }),
   markAllRead: () => request("/notifications/read-all", { method: "POST" }),
+  adminOverview: () =>
+    request<{
+      users: number;
+      workers: number;
+      employers: number;
+      admins: number;
+      open_jobs: number;
+      total_jobs: number;
+      applications: number;
+      ratings: number;
+      audit_events: number;
+      generated_at: string;
+    }>("/admin/overview"),
+  adminUsers: () => request<Record<string, unknown>[]>("/admin/users"),
+  adminUpdateUser: (id: string, body: Record<string, unknown>) =>
+    request<Record<string, unknown>>(`/admin/users/${encodeURIComponent(id)}`, {
+      method: "PATCH",
+      body,
+    }),
+  adminDeleteUser: (id: string) =>
+    request<{ success: boolean; id: string }>(`/admin/users/${encodeURIComponent(id)}`, {
+      method: "DELETE",
+    }),
+  adminJobs: () => request<Record<string, unknown>[]>("/admin/jobs"),
+  adminUpdateJob: (id: string, body: Record<string, unknown>) =>
+    request<Record<string, unknown>>(`/admin/jobs/${encodeURIComponent(id)}`, {
+      method: "PATCH",
+      body,
+    }),
+  adminDeleteJob: (id: string) =>
+    request<{ success: boolean; id: string }>(`/admin/jobs/${encodeURIComponent(id)}`, {
+      method: "DELETE",
+    }),
+  adminAudit: () => request<Record<string, unknown>[]>("/admin/audit"),
 };
