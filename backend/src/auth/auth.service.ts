@@ -196,7 +196,7 @@ export class AuthService {
       channel: 'email',
     });
 
-    const fromEmail = process.env.SES_FROM_EMAIL?.trim() || 'piyushgarg8764@gmail.com';
+    const fromEmail = process.env.SES_FROM_EMAIL?.trim() || 'piyushgarg5931@gmail.com';
     try {
       await this.sesClient.send(
         new SendEmailCommand({
