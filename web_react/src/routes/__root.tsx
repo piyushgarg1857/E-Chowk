@@ -8,10 +8,11 @@ import {
   Scripts,
   type ErrorComponentProps,
 } from "@tanstack/react-router";
-import { useEffect, type ReactNode } from "react";
+import { useEffect, useState, type ReactNode } from "react";
 import { Capacitor } from "@capacitor/core";
 import { App as CapApp } from "@capacitor/app";
 import { StatusBar, Style } from "@capacitor/status-bar";
+import { Network } from "@capacitor/network";
 
 import { DemoProvider } from "@/lib/e-chowk/store";
 import { Toaster } from "@/components/ui/sonner";
@@ -128,13 +129,31 @@ function RootShell({ children }: { children: ReactNode }) {
 
 function RootComponent() {
   const { queryClient } = Route.useRouteContext();
+  const [offline, setOffline] = useState(false);
 
   useEffect(() => {
-    if (!Capacitor.isNativePlatform()) return;
+    const updateBrowser = () => setOffline(!navigator.onLine);
+    window.addEventListener("online", updateBrowser);
+    window.addEventListener("offline", updateBrowser);
+    updateBrowser();
+
+    if (!Capacitor.isNativePlatform()) {
+      return () => {
+        window.removeEventListener("online", updateBrowser);
+        window.removeEventListener("offline", updateBrowser);
+      };
+    }
 
     void StatusBar.setStyle({ style: Style.Light }).catch(() => {});
     void StatusBar.setBackgroundColor({ color: "#f8fafc" }).catch(() => {});
     void StatusBar.setOverlaysWebView({ overlay: false }).catch(() => {});
+
+    void Network.getStatus()
+      .then((s) => setOffline(!s.connected))
+      .catch(() => {});
+    const netListener = Network.addListener("networkStatusChange", (s) => {
+      setOffline(!s.connected);
+    });
 
     const backListener = CapApp.addListener("backButton", ({ canGoBack }) => {
       if (canGoBack && window.location.pathname !== "/") {
@@ -145,6 +164,9 @@ function RootComponent() {
     });
 
     return () => {
+      window.removeEventListener("online", updateBrowser);
+      window.removeEventListener("offline", updateBrowser);
+      void netListener.then((handle) => handle.remove());
       void backListener.then((handle) => handle.remove());
     };
   }, []);
@@ -153,6 +175,14 @@ function RootComponent() {
     <QueryClientProvider client={queryClient}>
       {/* Required: nested routes render here. Removing <Outlet /> breaks all child routes. */}
       <DemoProvider>
+        {offline && (
+          <div
+            role="status"
+            className="fixed bottom-0 inset-x-0 z-50 bg-destructive text-destructive-foreground text-xs font-medium py-2 px-4 text-center shadow-lg"
+          >
+            इंटरनेट कनेक्शन नहीं है · You are offline. Reconnecting…
+          </div>
+        )}
         <Outlet />
         <Toaster richColors position="top-right" />
       </DemoProvider>
