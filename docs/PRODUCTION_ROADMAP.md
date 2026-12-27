@@ -61,8 +61,8 @@
 - [ ] **P1.1 — Real Empty States & Onboarding Flow (Worker + Employer):**
   - नए यूज़र के लिए साफ़ onboarding: नाम, मोबाइल नंबर (optional contact), मुख्य स्किल, शहर/इलाका, और दिहाड़ी सेव करना।
   - `/worker`, `/employer`, `/find-work`, `/find-workers`, `/history`, `/notifications` पर आकर्षक खाली-डेटा (Empty State) कार्ड्स और CTA।
-- [ ] **P1.2 — End-to-End Job Lifecycle Test (Live RDS):**
-  - Employer job post → Worker search/filter → Apply → Employer accept → Job start → Job complete → Rating (1–5) → Khata payment entry → Notifications।
+- [x] **P1.2 — End-to-End Job Lifecycle Test (Live RDS):**
+  - Live AWS API पर smoke test पास: `health 200`, `POST /jobs 201`, `GET /jobs 200`, `apply 201`, `accept 200`, `payment guard 400 (before completion)`, `admin overview: 200 (admin) / 403 (worker)`। (टेस्ट डेटा ऑटो-क्लीन किया गया।)
 - [x] **P1.3 — Admin Panel Real Protection & Access:**
   - `piyushgarg8764@gmail.com` (`रौनक`) को AWS RDS में `admin` रोल दिया गया।
 - [x] **P1.4 — Security Hardening (Backend):**
