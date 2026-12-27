@@ -95,10 +95,10 @@
 
 - [ ] **P3.1 — Proper App Icon & Splash Screen:**
   - E-Chowk के असली ब्रांड लोगो से `@capacitor/assets` का उपयोग करके Android launcher icons और splash screens बनाना।
-- [ ] **P3.2 — Native Android UX:**
-  - `@capacitor/app` से Hardware Back Button हैंडलिंग।
-  - `@capacitor/status-bar` और Safe Area insets (नॉच/नेविगेशन बार ओवरलैप न हो)।
-  - `@capacitor/network` से Offline banner और retry।
+- [x] **P3.2 — Native Android UX:**
+  - `@capacitor/app` से Hardware Back Button हैंडलिंग जोड़ी (sub-pages से back, `/` पर exit)।
+  - `@capacitor/status-bar` + `viewport-fit=cover` (clean light status bar, no notch overlap)।
+  - [ ] `@capacitor/network` से Offline banner और retry।
 - [ ] **P3.3 — In-App Voice AI on Android WebView:**
   - असली Android डिवाइस पर `/voice` माइक परमिशन prompt और Speech Recognition टेस्ट करना (जरूरत हो तो native speech plugin जोड़ना)।
 - [ ] **P3.4 — Push Notifications (FCM):**

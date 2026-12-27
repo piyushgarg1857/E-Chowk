@@ -9,6 +9,9 @@ import {
   type ErrorComponentProps,
 } from "@tanstack/react-router";
 import { useEffect, type ReactNode } from "react";
+import { Capacitor } from "@capacitor/core";
+import { App as CapApp } from "@capacitor/app";
+import { StatusBar, Style } from "@capacitor/status-bar";
 
 import { DemoProvider } from "@/lib/e-chowk/store";
 import { Toaster } from "@/components/ui/sonner";
@@ -79,7 +82,7 @@ export const Route = createRootRouteWithContext<{ queryClient: QueryClient }>()(
   head: () => ({
     meta: [
       { charSet: "utf-8" },
-      { name: "viewport", content: "width=device-width, initial-scale=1" },
+      { name: "viewport", content: "width=device-width, initial-scale=1, viewport-fit=cover" },
       { title: "E-Chowk | ई-चौक" },
       { name: "description", content: "Voice-first work and workers marketplace for India." },
       { name: "author", content: "E-Chowk" },
@@ -125,6 +128,26 @@ function RootShell({ children }: { children: ReactNode }) {
 
 function RootComponent() {
   const { queryClient } = Route.useRouteContext();
+
+  useEffect(() => {
+    if (!Capacitor.isNativePlatform()) return;
+
+    void StatusBar.setStyle({ style: Style.Light }).catch(() => {});
+    void StatusBar.setBackgroundColor({ color: "#f8fafc" }).catch(() => {});
+    void StatusBar.setOverlaysWebView({ overlay: false }).catch(() => {});
+
+    const backListener = CapApp.addListener("backButton", ({ canGoBack }) => {
+      if (canGoBack && window.location.pathname !== "/") {
+        window.history.back();
+      } else {
+        void CapApp.exitApp();
+      }
+    });
+
+    return () => {
+      void backListener.then((handle) => handle.remove());
+    };
+  }, []);
 
   return (
     <QueryClientProvider client={queryClient}>
