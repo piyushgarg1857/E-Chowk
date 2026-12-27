@@ -22,7 +22,7 @@ export class TwilioSignatureGuard implements CanActivate {
       return true;
     }
 
-    const baseUrl = process.env.PUBLIC_BASE_URL || 'https://echowk-dev-api.azurewebsites.net';
+    const baseUrl = process.env.PUBLIC_BASE_URL || 'https://api.15-207-205-202.sslip.io';
     const url = new URL(request.originalUrl, baseUrl).toString();
     const valid = twilio.validateRequest(token, signature, url, request.body || {});
 

@@ -539,7 +539,7 @@ export function Assistant() {
               <Brand compact />
               <span className="dot" />
             </div>
-            <Pill tone="neutral">{live ? "Live AI assistant" : "Simulated assistant"}</Pill>
+            <Pill tone="neutral">{live ? "Live AI assistant" : "Sign in for AI"}</Pill>
           </div>
           <Conversation
             className="chat-transcript"
@@ -561,7 +561,7 @@ export function Assistant() {
                           <ToolHeader
                             type="tool-marketplace"
                             state="output-available"
-                            title="Marketplace action · simulated"
+                            title="Marketplace action"
                           />
                           <ToolContent>
                             <div className="notice">
@@ -586,7 +586,7 @@ export function Assistant() {
                           </Link>
                           <div className="mt-3">
                             <Confirm
-                              title="Apply for this sample job?"
+                              title="Apply for this job?"
                               description={`${suggested.title} · ₹${suggested.offered_wage}/day. The backend must check role, open status, and duplicates.`}
                               trigger={<Button size="sm">Confirm application</Button>}
                               onConfirm={() => apply(suggested)}

@@ -124,7 +124,7 @@ export class VoiceController {
   @All('webhook')
   handleWebhook(@Req() req: any, @Res() res: any) {
     const callSid = req.body?.CallSid || req.query?.CallSid || '';
-    const baseUrl = (process.env.PUBLIC_BASE_URL || 'https://echowk-dev-api.azurewebsites.net').replace(/\/$/, '');
+    const baseUrl = (process.env.PUBLIC_BASE_URL || 'https://api.15-207-205-202.sslip.io').replace(/\/$/, '');
     const VoiceResponse = twilio.twiml.VoiceResponse;
     const response = new VoiceResponse();
     response.say({ voice: 'Polly.Aditi', language: 'hi-IN' }, 'Namaste! E-Chowk mein aapka swagat hai. Main aapki madad karunga.');
@@ -155,7 +155,7 @@ export class VoiceController {
     const rawCaller = isOutbound
       ? (req.body?.To || req.query?.To || req.body?.From)
       : (req.body?.From || req.query?.From || req.body?.To);
-    const baseUrl = (process.env.PUBLIC_BASE_URL || 'https://echowk-dev-api.azurewebsites.net').replace(/\/$/, '');
+    const baseUrl = (process.env.PUBLIC_BASE_URL || 'https://api.15-207-205-202.sslip.io').replace(/\/$/, '');
     
     let normalizedPhone = '';
     if (rawCaller) {
@@ -200,7 +200,7 @@ export class VoiceController {
       ? (req.body?.To || req.body?.From) 
       : (req.body?.From || req.body?.To || req.query?.From || req.query?.To));
     const speech = (req.body?.SpeechResult || req.query?.SpeechResult || '').trim();
-    const baseUrl = (process.env.PUBLIC_BASE_URL || 'https://echowk-dev-api.azurewebsites.net').replace(/\/$/, '');
+    const baseUrl = (process.env.PUBLIC_BASE_URL || 'https://api.15-207-205-202.sslip.io').replace(/\/$/, '');
     const VoiceResponse = twilio.twiml.VoiceResponse;
     const response = new VoiceResponse();
 
@@ -292,9 +292,9 @@ export class VoiceController {
       user.current_location = data.city;
       
       await this.userRepository.save(user);
-      console.log(`\n💾 [DATABASE SUCCESS] Worker ${data.name} saved to Azure PostgreSQL Database successfully! ✅\n`);
+      console.log(`\n💾 [DATABASE SUCCESS] Worker ${data.name} saved to AWS RDS PostgreSQL successfully! ✅\n`);
     } catch (error: any) {
-      console.error(`\n❌ [DATABASE ERROR] Could not save to Azure DB (Check IP Firewall).`, error.message);
+      console.error(`\n❌ [DATABASE ERROR] Could not save to AWS RDS PostgreSQL.`, error.message);
     }
   }
 }

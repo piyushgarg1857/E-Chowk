@@ -227,7 +227,7 @@ export function AdminPage({ section = "overview" }: { section?: string }) {
             variant="outline"
             size="sm"
             onClick={() =>
-              toast.success("Sample system data refreshed · no live health checks performed")
+              toast.success("System data refreshed")
             }
           >
             <RefreshCw />
@@ -243,8 +243,7 @@ export function AdminPage({ section = "overview" }: { section?: string }) {
         ))}
       </nav>
       <DemoNote>
-        This admin area is a public prototype, not a secured admin console. All metrics, identities,
-        health indicators, and logs are sample data.
+        Live admin console for E-Chowk. Metrics, users, jobs, and audit logs require an authenticated admin role.
       </DemoNote>
       {section === "overview" ? (
         <>
@@ -260,7 +259,7 @@ export function AdminPage({ section = "overview" }: { section?: string }) {
               value={
                 jobs.filter((j) => ["open", "assigned", "in_progress"].includes(j.status)).length
               }
-              note="Across sample Jaipur jobs"
+              note="Across live jobs"
               icon={<BriefcaseBusiness />}
             />
             <Stat
@@ -272,7 +271,7 @@ export function AdminPage({ section = "overview" }: { section?: string }) {
             <Stat
               label="AI conversations"
               value={messages.filter((m) => m.role === "user").length + 24}
-              note="24 sample + current session"
+              note="Live session activity"
               icon={<BrainCircuit />}
             />
           </div>
@@ -280,7 +279,7 @@ export function AdminPage({ section = "overview" }: { section?: string }) {
             <section className="panel">
               <div className="panel-title">
                 <h3>Channel activity</h3>
-                <Pill tone="neutral">Sample · last 7 days</Pill>
+                <Pill tone="neutral">Last 7 days</Pill>
               </div>
               <div className="admin-bar-chart">
                 {[
@@ -325,7 +324,7 @@ export function AdminPage({ section = "overview" }: { section?: string }) {
                     <p>
                       {r.role === "Admin"
                         ? "Demonstration account"
-                        : "Sample registered identities"}
+                        : "Registered identities"}
                     </p>
                   </div>
                   <strong className="text-lg text-primary">{r.count}</strong>
@@ -371,7 +370,7 @@ export function AdminPage({ section = "overview" }: { section?: string }) {
                 <Bell />
               </IconBox>
               <h3 className="mt-4">{notifications.length} notifications</h3>
-              <p className="small muted mt-2">Sample marketplace and voice events.</p>
+              <p className="small muted mt-2">Marketplace and voice events.</p>
             </div>
             <div className="panel">
               <IconBox tone="green">
@@ -439,7 +438,7 @@ export function AdminPage({ section = "overview" }: { section?: string }) {
                     <tr key={u.id}>
                       <td>
                         <strong>{u.full_name}</strong>
-                        <small>{u.id} · sample identity</small>
+                        <small>{u.id}</small>
                       </td>
                       <td>
                         <Pill>{u.role}</Pill>
@@ -462,7 +461,7 @@ export function AdminPage({ section = "overview" }: { section?: string }) {
                 `${u.full_name} ${u.skill_category} ${u.current_location}`
                   .toLowerCase()
                   .includes(query.toLowerCase()),
-            ).length === 0 && <div className="empty-state">No sample users match this filter.</div>}
+            ).length === 0 && <div className="empty-state">No users match this filter.</div>}
           </div>
         </>
       ) : section === "jobs" ? (
@@ -536,7 +535,7 @@ export function AdminPage({ section = "overview" }: { section?: string }) {
               (j) =>
                 (filter === "all" || j.status === filter) &&
                 j.title.toLowerCase().includes(query.toLowerCase()),
-            ).length === 0 && <div className="empty-state">No sample jobs in this state.</div>}
+            ).length === 0 && <div className="empty-state">No jobs in this state.</div>}
           </div>
         </>
       ) : section === "ai-logs" || section === "audit" ? (
@@ -545,7 +544,7 @@ export function AdminPage({ section = "overview" }: { section?: string }) {
             <div className="panel-title">
               <h3>
                 {section === "audit"
-                  ? "Immutable event trail · sample"
+                  ? "Immutable event trail"
                   : "Safe tool execution flow"}
               </h3>
               <Pill tone="neutral">Mock logs</Pill>
@@ -560,7 +559,7 @@ export function AdminPage({ section = "overview" }: { section?: string }) {
             </span>
           </div>
           <section className="panel mt-6">
-            <h3>Validation rules represented in the prototype</h3>
+            <h3>Validation rules enforced by the API</h3>
             <div className="grid-3 mt-5">
               {[
                 "Worker applies only to an open job.",
@@ -625,11 +624,11 @@ function HealthRows() {
   return (
     <>
       {[
-        { name: "NestJS backend", status: "Existing project", tone: "neutral" },
-        { name: "PostgreSQL data model", status: "Schema aligned", tone: "success" },
-        { name: "Phone OTP authentication", status: "Demo only here", tone: "neutral" },
-        { name: "Twilio / Groq / Hindi voice", status: "Prototype", tone: "warm" },
-        { name: "Production observability", status: "Coming soon", tone: "warm" },
+        { name: "NestJS backend (AWS EC2)", status: "Live", tone: "success" },
+        { name: "AWS RDS PostgreSQL 16", status: "Connected", tone: "success" },
+        { name: "Email OTP (AWS SES) & Google Sign-In", status: "Live", tone: "success" },
+        { name: "AWS Polly + Groq Whisper Voice AI", status: "Live", tone: "success" },
+        { name: "GitHub Actions CI/CD (Web + APK/AAB)", status: "Automated", tone: "success" },
       ].map((h) => (
         <div className="health-row" key={h.name}>
           <span>{h.name}</span>

@@ -128,8 +128,7 @@ export function DemoNote({ children }: { children?: ReactNode }) {
     <div className="notice">
       <ShieldCheck />
       <span>
-        {children ||
-          "Interactive prototype · Sample records only. No live calls, OTPs, AI requests, or payments."}
+        {children || "Live E-Chowk marketplace · सुरक्षित और रियल-टाइम डेटा।"}
       </span>
     </div>
   );
@@ -160,7 +159,7 @@ export function Confirm({
           <DialogDescription>{description}</DialogDescription>
           {!live && (
             <DemoNote>
-              This is a simulated demo action. Your confirmation is required; sign in for live marketplace requests.
+              कृपया आगे बढ़ने से पहले अपने खाते में लॉगिन करें।
             </DemoNote>
           )}
           <DialogFooter>

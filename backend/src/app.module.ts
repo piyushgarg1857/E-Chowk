@@ -25,7 +25,7 @@ import { RequestContextMiddleware } from './common/http/request-context.middlewa
       isGlobal: true,
     }),
     
-    // 2. Connect to Azure PostgreSQL
+    // 2. Connect to AWS RDS PostgreSQL
     TypeOrmModule.forRootAsync({
       imports: [ConfigModule],
       inject: [ConfigService],

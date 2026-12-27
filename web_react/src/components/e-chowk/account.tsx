@@ -697,7 +697,7 @@ export function Profile() {
         <DialogContent>
           <DialogTitle>Edit your demo profile</DialogTitle>
           <DialogDescription>
-            Review your details. Only your own sample profile will change.
+            Review your details before saving your profile.
           </DialogDescription>
           <form
             className="stack"
@@ -865,7 +865,7 @@ export function Notifications() {
       </div>
       <div className="mt-6">
         <DemoNote>
-          Notifications reflect sample job, application, voice, payment record, and rating events.
+          Notifications reflect live job, application, voice, payment, and rating events.
         </DemoNote>
       </div>
     </AppShell>
@@ -906,7 +906,7 @@ export function HistoryPage() {
               a.download = "e-chowk-demo-khata.csv";
               a.click();
               URL.revokeObjectURL(url);
-              toast.success("Sample khata downloaded");
+              toast.success("Khata downloaded");
             }}
           >
             <Download />
@@ -919,13 +919,13 @@ export function HistoryPage() {
         <Stat
           label="Recorded earnings"
           value={rupees(payments.reduce((sum, p) => sum + p.amount, 0))}
-          note="This sample period"
+          note="Current period"
           icon={<Wallet />}
         />
         <Stat
           label="Completed jobs"
           value={completed.length}
-          note="Sample work records"
+          note="Work records"
           icon={<BriefcaseBusiness />}
         />
         <Stat label="Average rating" value="4.9" note="From these jobs" icon={<Star />} />
@@ -940,7 +940,7 @@ export function HistoryPage() {
         <Wallet />
         <span>
           <strong>{live ? "Payment records are not connected on web yet." : "Payment integration · Coming soon."}</strong>{" "}
-          {live ? "Live job history is shown above; no sample payment records are mixed into your account." : "This khata shows sample cash/UPI records only. E-Chowk has not collected, transferred, or verified any money."}
+          {live ? "Live job history is shown above. Payments are tracked as khata records." : "Sign in to view your live khata and payment records."}
         </span>
       </div>
       <div className="stack">
@@ -996,7 +996,7 @@ export function HistoryPage() {
             <div className="empty-state">
               <Wallet />
               <h3>No pending payment records</h3>
-              <p className="mt-2">All sample records are recorded.</p>
+              <p className="mt-2">All records are up to date.</p>
             </div>
           )}
         </section>

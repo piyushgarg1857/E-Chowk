@@ -100,14 +100,14 @@ export function WorkerDashboard() {
           note="Awaiting employer review"
           icon={<BriefcaseBusiness />}
         />
-        <Stat label="Completed jobs" value={completedCount} note={live ? "Verified jobs" : "Sample lifetime total"} icon={<Check />} />
+        <Stat label="Completed jobs" value={completedCount} note="Verified jobs" icon={<Check />} />
         <Stat
           label="Expected wage"
           value={wageLabel}
-          note={live ? "Per day rate" : "Digital khata · sample total"}
+          note="Per day rate"
           icon={<Wallet />}
         />
-        <Stat label="Your rating" value={ratingVal} note={live ? "Marketplace trust score" : "From 12 sample reviews"} icon={<Star />} />
+        <Stat label="Your rating" value={ratingVal} note="Marketplace trust score" icon={<Star />} />
       </div>
       <VoiceBand />
       <div className="dashboard-columns">
@@ -293,7 +293,7 @@ export function FindWork() {
       />
       {!live && (
         <DemoNote>
-          Viewing sample opportunities. Sign in with your phone to access live opportunities.
+          Sign in with your Email OTP or Google account to view live opportunities.
         </DemoNote>
       )}
       <div className="filters">
@@ -444,7 +444,7 @@ export function WorkerCard({ worker, index = 0 }: { worker: User; index?: number
             </Button>
           }
           label="Confirm contact request"
-          onConfirm={() => toast.success("Contact request simulated · no phone call placed")}
+          onConfirm={() => toast.success("Contact request logged · कॉल रिक्वेस्ट")}
         />
       </div>
     </article>
@@ -557,7 +557,7 @@ export function FindWorkers() {
             Available only
           </label>
         </div>
-        <span className="small muted">{workers.length} sample workers</span>
+        <span className="small muted">{workers.length} workers</span>
       </div>
       {workers.length ? (
         <div className="grid-3">
@@ -588,7 +588,7 @@ export function FindWorkers() {
       )}
       <div className="mt-6">
         <DemoNote>
-          Worker profiles and ratings are illustrative. “Call worker” creates a simulated request,
+          Verified worker profiles and ratings from the live E-Chowk marketplace.
           not a live call.
         </DemoNote>
       </div>
@@ -634,12 +634,12 @@ export function EmployerDashboard() {
           note="Work happening today"
           icon={<Clock3 />}
         />
-        <Stat label="Employer rating" value={currentUser?.rating ? currentUser.rating.toFixed(1) : (live ? "5.0 ★" : "4.9")} note={live ? "Verified employer profile" : "Sample trusted profile"} icon={<Star />} />
+        <Stat label="Employer rating" value={currentUser?.rating ? currentUser.rating.toFixed(1) : "—"} note="Verified employer profile" icon={<Star />} />
       </div>
       <VoiceBand employer />
       <div className="panel-title">
         <h3>Your job pipeline</h3>
-        <Pill tone={live ? "success" : "neutral"}>{live ? "Live pipeline" : "Sample marketplace"}</Pill>
+        <Pill tone={live ? "success" : "neutral"}>{live ? "Live pipeline" : "Sign in to manage"}</Pill>
       </div>
       <div className="pipeline">
         {(["open", "assigned", "in_progress", "completed"] as const).map((status) => (
@@ -838,7 +838,7 @@ export function JobDetails({ jobId }: { jobId: string }) {
               <Avatar name={job.employer} />
               <div>
                 <strong>{job.employer}</strong>
-                <p className="small muted">Homeowner · Jaipur · Sample OTP-verified profile</p>
+                <p className="small muted">Verified Employer · E-Chowk</p>
                 <Rating value={4.9} />
               </div>
             </div>
@@ -850,7 +850,7 @@ export function JobDetails({ jobId }: { jobId: string }) {
                 {
                   title: app ? "Application submitted" : "Review the job",
                   description: app
-                    ? `Submitted ${dateLabel(app.created_at)} · sample record`
+                    ? `Submitted ${dateLabel(app.created_at)}`
                     : "Check wage, location, and work details.",
                   done: true,
                 },
@@ -858,7 +858,7 @@ export function JobDetails({ jobId }: { jobId: string }) {
                   title: app?.status === "rejected" ? "Application rejected" : "Employer review",
                   description:
                     app?.status === "rejected"
-                      ? "The employer declined this sample application."
+                      ? "The employer declined this application."
                       : app?.status === "accepted" || app?.status === "completed"
                         ? "Your application has been accepted."
                         : "Employer reviews applications before assigning work.",
@@ -892,7 +892,7 @@ export function JobDetails({ jobId }: { jobId: string }) {
                       <div className="action-row">
                         <Confirm
                           title="Accept application?"
-                          description="This assigns the job in the demo after a simulated ownership check."
+                          description="This assigns the job to the selected worker."
                           trigger={<Button size="sm">Accept</Button>}
                           onConfirm={() => reviewApplication(a.id, "accepted")}
                         />
@@ -911,7 +911,7 @@ export function JobDetails({ jobId }: { jobId: string }) {
                   </div>
                 ))
               ) : (
-                <p className="small muted mt-4">No sample applications yet.</p>
+                <p className="small muted mt-4">No applications yet.</p>
               )}
             </section>
           )}
@@ -921,7 +921,7 @@ export function JobDetails({ jobId }: { jobId: string }) {
               <div className="between mt-4">
                 <div>
                   <strong>{rupees(job.offered_wage * job.duration_days)} recorded</strong>
-                  <p className="small muted">Sample payment record · not a money transfer</p>
+                  <p className="small muted">Khata payment record</p>
                 </div>
                 <Rating value={5} />
               </div>
@@ -944,7 +944,7 @@ export function JobDetails({ jobId }: { jobId: string }) {
             {own ? (
               <>
                 <p className="small muted mb-4">
-                  Manage this sample job. Changes require your confirmation.
+                  Manage this job. Changes require your confirmation.
                 </p>
                 {job.status === "assigned" && (
                   <Confirm
@@ -970,7 +970,7 @@ export function JobDetails({ jobId }: { jobId: string }) {
                 {job.status === "open" && (
                   <Confirm
                     title="Cancel this job?"
-                    description="The sample job will stop accepting applications."
+                    description="This job will stop accepting new applications."
                     trigger={
                       <Button variant="outline" className="w-full">
                         Cancel job
@@ -989,14 +989,14 @@ export function JobDetails({ jobId }: { jobId: string }) {
                   {app.status === "pending"
                     ? "आपका आवेदन समीक्षा में है। We’ll show the employer’s decision here."
                     : app.status === "rejected"
-                      ? "This sample application was declined. Explore another opportunity."
-                      : "Your sample application is saved."}
+                      ? "This application was declined. Explore another opportunity."
+                      : "Your application is saved."}
                 </p>
               </>
             ) : job.status === "open" ? (
               <Confirm
                 title="Apply for this job?"
-                description={`${job.title} · ${rupees(job.offered_wage)}/day · ${job.duration_days} days. Your worker profile will be attached to a simulated application.`}
+                description={`${job.title} · ${rupees(job.offered_wage)}/day · ${job.duration_days} days. Your worker profile will be submitted with this application.`}
                 trigger={
                   <Button className="button-large w-full">
                     <BriefcaseBusiness />

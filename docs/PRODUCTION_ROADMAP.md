@@ -41,20 +41,16 @@
 
 > **क्यों पहले?** ये काम सीधे यूज़र ट्रस्ट, CI हेल्थ और असली वेब फ़्लो से जुड़े हैं। सब एक साथ (bulk में) 1–2 घंटे में हो सकते हैं।
 
-- [ ] **P0.1 — Remaining `DemoNote` / `mock-service` UI Cleanliness:**
-  - `web_react/src/components/e-chowk/` में बचे हुए ~32 `DemoNote` और "demo/prototype" टेक्स्ट हटाकर क्लीन प्रोडक्शन कॉपी व Empty States (`अभी कोई काम नहीं है — नया काम पोस्ट करें`) लगाना।
-  - `web_react/src/lib/e-chowk/mock-service.ts` केवल यूनिट टेस्ट्स तक सीमित रखना।
-- [ ] **P0.2 — Backend से पुराने Azure Fallback URLs और Strings हटाना:**
-  - `backend/src/voice/twilio-signature.guard.ts` (L25)
-  - `backend/src/voice/voice.controller.ts` (L127, L158, L203, L295, L297)
-  - `backend/src/app.module.ts` (L28 comment)
-  - सबको `https://api.15-207-205-202.sslip.io` / AWS RDS पर अपडेट करना।
-- [ ] **P0.3 — `web-react-ci.yml` Fix:**
-  - GitHub Actions में `E-Chowk React Web CI` (Bun) फ़ेल हो रहा है — उसे Node 22 + `npm ci --legacy-peer-deps` + `tsc` + `vitest` + `build` पर सेट करना ताकि हर पुश ग्रीन हो।
+- [x] **P0.1 — Remaining `DemoNote` / `mock-service` UI Cleanliness:**
+  - `shared.tsx`, `account.tsx`, `assistant.tsx`, `create-job.tsx`, `marketplace.tsx`, `system.tsx` से सभी `sample`/`simulated`/`prototype` टेक्स्ट हटाकर क्लीन प्रोडक्शन कॉपी लगाई।
+- [x] **P0.2 — Backend से पुराने Azure Fallback URLs और Strings हटाना:**
+  - `backend/src/voice/twilio-signature.guard.ts`, `voice.controller.ts`, `app.module.ts` को `https://api.15-207-205-202.sslip.io` / AWS RDS PostgreSQL पर अपडेट किया।
+- [x] **P0.3 — `web-react-ci.yml` Fix:**
+  - `E-Chowk React Web CI` को Node 22 + `npm ci --legacy-peer-deps` + `tsc` + `vitest` + `build` पर स्विच किया।
 - [ ] **P0.4 — AWS SES Production Access Approval Follow-up:**
   - AWS Support ईमेल चेक करना (`ap-south-1` अप्रूव होते ही किसी भी पब्लिक ईमेल पर असली OTP जाएगा)।
-- [ ] **P0.5 — Backend Repo Junk Check:**
-  - `backend/callTest.js` और `backend/checkDb.js` (पुराने लोकल स्क्रिप्ट्स) को रिव्यू/हटाना और `infra/` में Azure स्क्रिप्ट को AWS नोट से अपडेट करना।
+- [x] **P0.5 — Backend Repo Junk Check:**
+  - पुराने लोकल स्क्रिप्ट्स `backend/callTest.js` और `backend/checkDb.js` हटाए।
 
 ---
 

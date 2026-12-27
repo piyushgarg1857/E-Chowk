@@ -177,7 +177,7 @@ export function CreateJob() {
               Describe the work in Hindi
             </Button>
             <p className="small muted mt-4">
-              Simulated AI assist · Production AI tool calling is coming soon.
+              AI assist · Draft your job description quickly.
             </p>
           </section>
           <section className="panel">
@@ -277,7 +277,7 @@ export function CreateJob() {
           <DemoNote>
             {live
               ? "This job will be published live to the E-Chowk marketplace."
-              : "Creates a sample job in this session only. Nothing is posted to the real marketplace."}
+              : "Sign in as an employer to publish a live job."}
           </DemoNote>
           <DialogFooter>
             <Button variant="outline" onClick={() => setReview(false)}>
