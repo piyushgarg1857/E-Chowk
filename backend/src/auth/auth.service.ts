@@ -19,7 +19,6 @@ export class AuthService {
   private readonly sesClient = new SESClient({
     region: process.env.AWS_REGION || process.env.AWS_DEFAULT_REGION || 'ap-south-1',
   });
-  private readonly volatileOtps = new Map<string, VolatileOtp>();
   private readonly volatileEmailOtps = new Map<string, VolatileOtp>();
 
   constructor(
@@ -31,15 +30,10 @@ export class AuthService {
     if (accountSid && authToken) this.twilioClient = new twilio.Twilio(accountSid, authToken);
   }
 
-  private isDemoPhone(phone: string): boolean {
-    const clean = phone.replace(/\D/g, '');
-    return clean.endsWith('9999999999') || clean.endsWith('8888888888') || clean.endsWith('9876543210');
-  }
-
   async sendOtp(phone: string, channel: 'sms' | 'whatsapp' = 'sms') {
     const formattedPhone = this.normalizePhone(phone);
-    if (this.isDemoPhone(formattedPhone)) {
-      return { success: true, message: `Demo OTP: 123456 (डेमो कोड: 123456)`, status: 'pending', channel };
+    if (!formattedPhone) {
+      throw new BadRequestException('Valid phone number is required');
     }
 
     const verifyServiceSid = process.env.TWILIO_VERIFY_SERVICE_SID;
@@ -50,79 +44,25 @@ export class AuthService {
           .verifications.create({ to: formattedPhone, channel });
         return { success: true, message: `OTP sent via ${channel.toUpperCase()}`, status: verification.status, channel };
       } catch (err: any) {
-        console.warn(`Twilio ${channel} OTP failed, falling back to local verification:`, err.message || err);
+        console.warn(`Twilio ${channel} OTP error:`, err?.message || err);
+        throw new BadRequestException(
+          `${channel.toUpperCase()} OTP service is unavailable right now. Please use Email OTP or Continue with Google.`,
+        );
       }
     }
 
-    // Volatile fallback OTP generator for testing & demo purposes
-    const code = Math.floor(100000 + Math.random() * 900000).toString();
-    this.volatileOtps.set(formattedPhone, {
-      code,
-      expiresAt: Date.now() + 5 * 60 * 1000, // 5 minutes
-      channel,
-    });
-
-    console.log(`\n📲 [${channel.toUpperCase()} OTP DISPATCH] To: ${formattedPhone} -> CODE: ${code}\n`);
-
-    return {
-      success: true,
-      message: `OTP dispatched to ${formattedPhone} via ${channel.toUpperCase()}`,
-      status: 'pending',
-      channel,
-      debugCode: process.env.NODE_ENV !== 'production' ? code : undefined,
-    };
+    throw new BadRequestException(
+      `${channel.toUpperCase()} OTP gateway is not configured. Please use Email OTP or Continue with Google.`,
+    );
   }
 
   async verifyOtp(phone: string, otp: string) {
     const formattedPhone = this.normalizePhone(phone);
-    const isDemo = this.isDemoPhone(formattedPhone) || otp === '123456' || otp === '000000';
-
-    if (isDemo && (otp === '123456' || otp === '000000')) {
-      let user = await this.userRepository.findOne({ where: { phone_number: formattedPhone } });
-      if (!user) {
-        const isEmployer = formattedPhone.includes('8888');
-        user = this.userRepository.create({
-          phone_number: formattedPhone,
-          full_name: isEmployer ? 'Suresh Sharma (Demo Employer)' : 'Ramesh Kumar (Demo Worker)',
-          role: isEmployer ? 'employer' : 'worker',
-          skill_category: isEmployer ? undefined : 'Electrician',
-          current_location: 'Jaipur',
-          daily_wage: isEmployer ? undefined : 800,
-          is_available: true,
-          registration_source: 'demo',
-        });
-      }
-      user.phone_verified_at = new Date();
-      user.last_seen_at = new Date();
-      user.is_active = true;
-      user = await this.userRepository.save(user);
-
-      return {
-        success: true,
-        access_token: this.tokens.sign({ sub: user.id, role: user.role }),
-        user: this.publicUser(user),
-      };
+    if (!formattedPhone) {
+      throw new BadRequestException('Valid phone number is required');
     }
 
-    // Check volatile in-memory OTP first
-    const cached = this.volatileOtps.get(formattedPhone);
-    if (cached && cached.expiresAt > Date.now() && cached.code === otp) {
-      this.volatileOtps.delete(formattedPhone);
-      let user = await this.userRepository.findOne({ where: { phone_number: formattedPhone } });
-      if (!user) user = this.userRepository.create({ phone_number: formattedPhone, role: 'worker', registration_source: cached.channel });
-      user.phone_verified_at = new Date();
-      user.last_seen_at = new Date();
-      user.is_active = true;
-      user = await this.userRepository.save(user);
-
-      return {
-        success: true,
-        access_token: this.tokens.sign({ sub: user.id, role: user.role }),
-        user: this.publicUser(user),
-      };
-    }
-
-    // Check Twilio verify
+    // Check Twilio Verify
     if (this.twilioClient && process.env.TWILIO_VERIFY_SERVICE_SID) {
       try {
         const result = await this.twilioClient.verify.v2
@@ -131,7 +71,7 @@ export class AuthService {
 
         if (result.status === 'approved') {
           let user = await this.userRepository.findOne({ where: { phone_number: formattedPhone } });
-          if (!user) user = this.userRepository.create({ phone_number: formattedPhone, role: 'worker' });
+          if (!user) user = this.userRepository.create({ phone_number: formattedPhone, role: 'worker', registration_source: 'sms' });
           user.phone_verified_at = new Date();
           user.last_seen_at = new Date();
           user.is_active = true;
@@ -144,7 +84,7 @@ export class AuthService {
           };
         }
       } catch (err: any) {
-        console.warn('Twilio verify check error:', err.message || err);
+        console.warn('Twilio verify check error:', err?.message || err);
       }
     }
 
@@ -235,16 +175,15 @@ export class AuthService {
           `SES Sandbox: ${email} is not verified yet in AWS SES. Use verified email or Google Sign-In.`,
         );
       }
-      throw new BadRequestException('Could not send email OTP. Please try Google Sign-In or Demo OTP.');
+      throw new BadRequestException('Could not send email OTP. Please try Continue with Google.');
     }
   }
 
   async verifyEmailOtp(rawEmail: string, otp: string) {
     const email = (rawEmail || '').trim().toLowerCase();
     const cached = this.volatileEmailOtps.get(email);
-    const isDemoBypass = otp === '123456' && email.endsWith('@echowk.demo');
 
-    if (!isDemoBypass && (!cached || cached.expiresAt <= Date.now() || cached.code !== otp)) {
+    if (!cached || cached.expiresAt <= Date.now() || cached.code !== otp) {
       throw new UnauthorizedException('Invalid or expired Email OTP (अमान्य या समाप्त OTP)');
     }
     this.volatileEmailOtps.delete(email);

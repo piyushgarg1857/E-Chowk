@@ -54,28 +54,6 @@ function Home() {
   const [busy, setBusy] = useState(false);
   const [loginError, setLoginError] = useState("");
 
-  const quickDemoLogin = async (demoPhone: string, targetRole: "worker" | "employer") => {
-    setLoginError("");
-    setBusy(true);
-    try {
-      const res = await api.verifyOtp(demoPhone, "123456");
-      const r = res as unknown as Record<string, unknown>;
-      const token = String(r["access_token"] ?? r["accessToken"] ?? "");
-      if (!token || !r["user"]) throw new ApiError("Sign-in failed.", 500);
-      const s = { access_token: token, user: r["user"] as Session["user"] };
-      signIn(s);
-      setRole(targetRole);
-      toast.success(`Demo signed in as ${targetRole === "worker" ? "Worker" : "Employer"} · स्वागत है`);
-      void navigate({ to: targetRole === "worker" ? "/worker" : "/employer" });
-    } catch (e) {
-      const msg = e instanceof ApiError ? e.message : "Error signing in";
-      setLoginError(msg);
-      toast.error(msg);
-    } finally {
-      setBusy(false);
-    }
-  };
-
   const handlePhoneSubmit = async (e: FormEvent) => {
     e.preventDefault();
     setLoginError("");
@@ -250,38 +228,9 @@ function Home() {
                   <div className="flex items-center justify-between mb-2.5">
                     <div className="flex items-center gap-2">
                       <span className="dot" />
-                      <strong className="text-sm">Main Page Instant Login · तुरंत लॉगिन</strong>
+                      <strong className="text-sm">Sign in to E-Chowk · लॉगिन करें</strong>
                     </div>
-                    <span className="text-[11px] text-muted-foreground">बार-बार लॉगिन नहीं करना पड़ेगा</span>
-                  </div>
-
-                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 mb-3">
-                    <Button
-                      type="button"
-                      variant="outline"
-                      className="justify-start text-xs h-auto py-2 px-3 border-primary/30 hover:border-primary"
-                      disabled={busy}
-                      onClick={() => quickDemoLogin("+919999999999", "worker")}
-                    >
-                      <UserRound className="h-4 w-4 mr-2 text-primary shrink-0" />
-                      <div className="text-left">
-                        <div className="font-semibold">🚀 Demo Worker (कारीगर)</div>
-                        <div className="muted text-[10px]">+91 99999 99999</div>
-                      </div>
-                    </Button>
-                    <Button
-                      type="button"
-                      variant="outline"
-                      className="justify-start text-xs h-auto py-2 px-3 border-primary/30 hover:border-primary"
-                      disabled={busy}
-                      onClick={() => quickDemoLogin("+918888888888", "employer")}
-                    >
-                      <UsersRound className="h-4 w-4 mr-2 text-primary shrink-0" />
-                      <div className="text-left">
-                        <div className="font-semibold">🏢 Demo Employer (नियोक्ता)</div>
-                        <div className="muted text-[10px]">+91 88888 88888</div>
-                      </div>
-                    </Button>
+                    <span className="text-[11px] text-muted-foreground">सुरक्षित और तेज़ सत्यापन</span>
                   </div>
 
                   {loginStep === "phone" && (
@@ -349,7 +298,7 @@ function Home() {
                       <input
                         type="text"
                         maxLength={6}
-                        placeholder="Enter 6-digit OTP (demo: 123456)"
+                        placeholder="Enter 6-digit OTP"
                         value={otp}
                         onChange={(e) => setOtp(e.target.value.replace(/\D/g, ""))}
                         className="input text-xs flex-1 w-full"
@@ -386,9 +335,6 @@ function Home() {
                     </Button>
                   )}
                   {loginError && <p className="text-destructive text-xs mt-1.5">{loginError}</p>}
-                  <p className="text-[11px] text-muted-foreground mt-2">
-                    💡 Client Demo: Any number works with demo OTP <strong className="text-foreground">123456</strong> without SMS delay.
-                  </p>
                 </div>
               )}
               <div className="hero-actions">

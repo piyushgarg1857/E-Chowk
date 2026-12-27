@@ -105,26 +105,6 @@ export function Login() {
       setBusy(false);
     }
   };
-
-  const quickDemoLogin = async (demoPhone: string, targetRole: Role) => {
-    setError("");
-    setBusy(true);
-    try {
-      const res = await api.verifyOtp(demoPhone, "123456");
-      const r = res as unknown as Record<string, unknown>;
-      const token = String(r["access_token"] ?? r["accessToken"] ?? "");
-      if (!token || !r["user"]) throw new ApiError("Unexpected sign-in response.", 500);
-      const s = { access_token: token, user: r["user"] as Session["user"] };
-      signIn(s);
-      setRole(targetRole);
-      toast.success(`Demo signed in as ${targetRole === "worker" ? "Worker" : "Employer"} · स्वागत है`);
-      void navigate({ to: targetRole === "worker" ? "/worker" : "/employer" });
-    } catch (e) {
-      fail(e);
-    } finally {
-      setBusy(false);
-    }
-  };
   return (
     <div className="auth-layout">
       <aside className="auth-brand-panel">
@@ -307,7 +287,7 @@ export function Login() {
 
                   const handleSuccess = completeSignIn;
 
-                  if (confirmationResult && otp !== "123456" && otp !== "000000") {
+                  if (confirmationResult) {
                     confirmFirebaseOtp(confirmationResult, otp)
                       .then((userCred) => {
                         return userCred.user.getIdToken().then((idToken) => {
@@ -497,46 +477,6 @@ export function Login() {
               </Button>
             </>
           )}
-          <div className="mt-5 p-4 border rounded-xl bg-card">
-            <div className="flex items-center gap-2 mb-2">
-              <span className="dot" />
-              <strong className="text-sm">Instant Demo Access · बिना SMS तुरंत लॉगिन</strong>
-            </div>
-            <p className="small muted mb-3">
-              Press one button to sign in directly without waiting for Twilio SMS:
-            </p>
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
-              <Button
-                type="button"
-                variant="outline"
-                className="justify-start text-xs h-auto py-2.5 px-3"
-                disabled={busy}
-                onClick={() => quickDemoLogin("+919999999999", "worker")}
-              >
-                <UserRound className="h-4 w-4 mr-2 text-primary shrink-0" />
-                <div className="text-left">
-                  <div className="font-semibold">Demo Worker (कारीगर)</div>
-                  <div className="muted text-[11px]">+91 99999 99999</div>
-                </div>
-              </Button>
-              <Button
-                type="button"
-                variant="outline"
-                className="justify-start text-xs h-auto py-2.5 px-3"
-                disabled={busy}
-                onClick={() => quickDemoLogin("+918888888888", "employer")}
-              >
-                <UsersRound className="h-4 w-4 mr-2 text-primary shrink-0" />
-                <div className="text-left">
-                  <div className="font-semibold">Demo Employer (नियोक्ता)</div>
-                  <div className="muted text-[11px]">+91 88888 88888</div>
-                </div>
-              </Button>
-            </div>
-            <p className="text-[11px] text-muted-foreground mt-2">
-              Tip: Any mobile number accepts demo OTP <code className="font-mono font-bold text-foreground">123456</code>.
-            </p>
-          </div>
           <div className="mt-4">
             <Button asChild variant="outline" className="button-large">
               <Link to="/voice">
@@ -546,7 +486,7 @@ export function Login() {
             </Button>
           </div>
           <p className="small muted mt-5">
-            Your phone number identifies you. Backend permissions control what each role can do.
+            Your verified email, Google account, or phone number identifies you securely.
           </p>
           <Link to="/" className="auth-back">
             <ArrowLeft />
