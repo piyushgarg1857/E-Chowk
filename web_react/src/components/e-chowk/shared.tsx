@@ -552,7 +552,7 @@ export function SiteFooter() {
         <div className="footer-top">
           <Brand />
           <div className="footer-badges">
-            {["Flutter", "NestJS", "PostgreSQL", "Phone OTP", "Voice AI prototype"].map((t) => (
+            {["React", "Capacitor Android", "NestJS", "AWS RDS", "Voice AI"].map((t) => (
               <Pill key={t} tone="neutral">
                 {t}
               </Pill>
@@ -562,9 +562,17 @@ export function SiteFooter() {
         <div className="footer-bottom">
           <span>© 2026 E-Chowk · Made for India’s workforce. भारत के हर हुनर के लिए।</span>
           <div className="action-row">
-            <span>UI prototype · Not a live marketplace</span>
+            <Link to="/privacy" className="text-link">
+              Privacy
+            </Link>
+            <Link to="/terms" className="text-link">
+              Terms
+            </Link>
+            <Link to="/support" className="text-link">
+              Support
+            </Link>
             <Link to="/admin" className="text-link">
-              System demo
+              Admin
             </Link>
             <a
               href="https://github.com/piyushgarg1857/E-Chowk"

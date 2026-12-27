@@ -20,7 +20,10 @@ import { Route as FindWorkersRouteImport } from './routes/find-workers'
 import { Route as HistoryRouteImport } from './routes/history'
 import { Route as LoginRouteImport } from './routes/login'
 import { Route as NotificationsRouteImport } from './routes/notifications'
+import { Route as PrivacyRouteImport } from './routes/privacy'
 import { Route as ProfileRouteImport } from './routes/profile'
+import { Route as SupportRouteImport } from './routes/support'
+import { Route as TermsRouteImport } from './routes/terms'
 import { Route as VoiceRouteImport } from './routes/voice'
 import { Route as WorkerRouteImport } from './routes/worker'
 import { Route as AdminIndexRouteImport } from './routes/admin.index'
@@ -86,9 +89,24 @@ const NotificationsRoute = NotificationsRouteImport.update({
   path: '/notifications',
   getParentRoute: () => rootRouteImport,
 } as any)
+const PrivacyRoute = PrivacyRouteImport.update({
+  id: '/privacy',
+  path: '/privacy',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const ProfileRoute = ProfileRouteImport.update({
   id: '/profile',
   path: '/profile',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const SupportRoute = SupportRouteImport.update({
+  id: '/support',
+  path: '/support',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const TermsRoute = TermsRouteImport.update({
+  id: '/terms',
+  path: '/terms',
   getParentRoute: () => rootRouteImport,
 } as any)
 const VoiceRoute = VoiceRouteImport.update({
@@ -149,7 +167,10 @@ export interface FileRoutesByFullPath {
   '/history': typeof HistoryRoute
   '/login': typeof LoginRoute
   '/notifications': typeof NotificationsRoute
+  '/privacy': typeof PrivacyRoute
   '/profile': typeof ProfileRoute
+  '/support': typeof SupportRoute
+  '/terms': typeof TermsRoute
   '/voice': typeof VoiceRoute
   '/worker': typeof WorkerRoute
   '/admin/ai-logs': typeof AdminAiLogsRoute
@@ -171,7 +192,10 @@ export interface FileRoutesByTo {
   '/history': typeof HistoryRoute
   '/login': typeof LoginRoute
   '/notifications': typeof NotificationsRoute
+  '/privacy': typeof PrivacyRoute
   '/profile': typeof ProfileRoute
+  '/support': typeof SupportRoute
+  '/terms': typeof TermsRoute
   '/voice': typeof VoiceRoute
   '/worker': typeof WorkerRoute
   '/admin/ai-logs': typeof AdminAiLogsRoute
@@ -195,7 +219,10 @@ export interface FileRoutesById {
   '/history': typeof HistoryRoute
   '/login': typeof LoginRoute
   '/notifications': typeof NotificationsRoute
+  '/privacy': typeof PrivacyRoute
   '/profile': typeof ProfileRoute
+  '/support': typeof SupportRoute
+  '/terms': typeof TermsRoute
   '/voice': typeof VoiceRoute
   '/worker': typeof WorkerRoute
   '/admin/ai-logs': typeof AdminAiLogsRoute
@@ -220,7 +247,10 @@ export interface FileRouteTypes {
     | '/history'
     | '/login'
     | '/notifications'
+    | '/privacy'
     | '/profile'
+    | '/support'
+    | '/terms'
     | '/voice'
     | '/worker'
     | '/admin/ai-logs'
@@ -242,7 +272,10 @@ export interface FileRouteTypes {
     | '/history'
     | '/login'
     | '/notifications'
+    | '/privacy'
     | '/profile'
+    | '/support'
+    | '/terms'
     | '/voice'
     | '/worker'
     | '/admin/ai-logs'
@@ -265,7 +298,10 @@ export interface FileRouteTypes {
     | '/history'
     | '/login'
     | '/notifications'
+    | '/privacy'
     | '/profile'
+    | '/support'
+    | '/terms'
     | '/voice'
     | '/worker'
     | '/admin/ai-logs'
@@ -289,7 +325,10 @@ export interface RootRouteChildren {
   HistoryRoute: typeof HistoryRoute
   LoginRoute: typeof LoginRoute
   NotificationsRoute: typeof NotificationsRoute
+  PrivacyRoute: typeof PrivacyRoute
   ProfileRoute: typeof ProfileRoute
+  SupportRoute: typeof SupportRoute
+  TermsRoute: typeof TermsRoute
   VoiceRoute: typeof VoiceRoute
   WorkerRoute: typeof WorkerRoute
   JobsJobIdRoute: typeof JobsJobIdRoute
@@ -374,11 +413,32 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof NotificationsRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/privacy': {
+      id: '/privacy'
+      path: '/privacy'
+      fullPath: '/privacy'
+      preLoaderRoute: typeof PrivacyRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/profile': {
       id: '/profile'
       path: '/profile'
       fullPath: '/profile'
       preLoaderRoute: typeof ProfileRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/support': {
+      id: '/support'
+      path: '/support'
+      fullPath: '/support'
+      preLoaderRoute: typeof SupportRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/terms': {
+      id: '/terms'
+      path: '/terms'
+      fullPath: '/terms'
+      preLoaderRoute: typeof TermsRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/voice': {
@@ -479,7 +539,10 @@ const rootRouteChildren: RootRouteChildren = {
   HistoryRoute: HistoryRoute,
   LoginRoute: LoginRoute,
   NotificationsRoute: NotificationsRoute,
+  PrivacyRoute: PrivacyRoute,
   ProfileRoute: ProfileRoute,
+  SupportRoute: SupportRoute,
+  TermsRoute: TermsRoute,
   VoiceRoute: VoiceRoute,
   WorkerRoute: WorkerRoute,
   JobsJobIdRoute: JobsJobIdRoute,

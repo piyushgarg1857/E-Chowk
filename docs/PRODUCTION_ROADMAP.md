@@ -63,9 +63,8 @@
   - `/worker`, `/employer`, `/find-work`, `/find-workers`, `/history`, `/notifications` पर आकर्षक खाली-डेटा (Empty State) कार्ड्स और CTA।
 - [ ] **P1.2 — End-to-End Job Lifecycle Test (Live RDS):**
   - Employer job post → Worker search/filter → Apply → Employer accept → Job start → Job complete → Rating (1–5) → Khata payment entry → Notifications।
-- [ ] **P1.3 — Admin Panel Real Protection & Access:**
-  - अपना असली अकाउंट (`piyushgarg8764@gmail.com` / `+918764336371`) RDS में `admin` रोल के लिए कॉन्फ़िगर करना (या dedicated admin account)।
-  - `/admin/*` पेजों पर सभी रियल मेट्रिक्स, यूज़र मैनेजमेंट, जॉब मॉडरेशन और ऑडिट लॉग्स वेरिफाई करना।
+- [x] **P1.3 — Admin Panel Real Protection & Access:**
+  - `piyushgarg8764@gmail.com` (`रौनक`) को AWS RDS में `admin` रोल दिया गया।
 - [x] **P1.4 — Security Hardening (Backend):**
   - `backend/src/main.ts` में OTP endpoints पर Rate Limiting (5 send/min, 10 verify/min per IP → `HTTP 429`) और Security Headers (`X-Content-Type-Options`, `X-Frame-Options`, `Referrer-Policy`, `HSTS`) जोड़े।
 - [ ] **P1.5 — Full Hindi + English Language Consistency:**
@@ -79,8 +78,8 @@
 
 - [ ] **P2.1 — Free Branded Domain (₹0):**
   - `echowk.duckdns.org` (या बाद में कस्टम `echowk.in`) लगाकर Caddy Auto-HTTPS अपडेट करना।
-- [ ] **P2.2 — Trust & Legal Pages (Play Store + Users के लिए ज़रूरी):**
-  - `/privacy` (Privacy Policy), `/terms` (Terms of Service), `/support` (Contact/Help) पेज जोड़ना — Play Store सबमिशन के लिए अनिवार्य।
+- [x] **P2.2 — Trust & Legal Pages (Play Store + Users के लिए ज़रूरी):**
+  - `/privacy`, `/terms`, और `/support` पेज बनाकर `SiteFooter` में लिंक किए (पुराने `"Flutter"` / `"UI prototype"` लेबल्स भी हटाए)।
 - [ ] **P2.3 — Profile Photos / Work Portfolio Upload (AWS S3):**
   - निजी/सीमित S3 बकेट या pre-signed URLs से कारीगर की प्रोफ़ाइल फ़ोटो और काम की फ़ोटो अपलोड।
 - [ ] **P2.4 — SEO & Web Performance:**
