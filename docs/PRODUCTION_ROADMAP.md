@@ -58,9 +58,9 @@
 
 > **क्यों?** जब असली यूज़र (Worker/Employer) लॉगिन करे, तो हर बटन और पेज बिना किसी डेमो या खाली स्क्रीन के परफेक्ट काम करे।
 
-- [ ] **P1.1 — Real Empty States & Onboarding Flow (Worker + Employer):**
-  - नए यूज़र के लिए साफ़ onboarding: नाम, मोबाइल नंबर (optional contact), मुख्य स्किल, शहर/इलाका, और दिहाड़ी सेव करना।
-  - `/worker`, `/employer`, `/find-work`, `/find-workers`, `/history`, `/notifications` पर आकर्षक खाली-डेटा (Empty State) कार्ड्स और CTA।
+- [x] **P1.1 — Real Empty States & Onboarding Flow (Worker + Employer):**
+  - नया `/onboarding` 3-step प्रवाह जोड़ा: Role चयन → **AI बोलकर/लिखकर ऑटो-फ़िल या मैन्युअल फ़ॉर्म** → नाम, स्किल, शहर, दिहाड़ी, उपलब्धता सेव करना।
+  - अधूरी प्रोफाइल वाले नए यूज़र्स को लॉगिन के बाद अपने आप `/onboarding` पर भेजा जाता है।
 - [x] **P1.2 — End-to-End Job Lifecycle Test (Live RDS):**
   - Live AWS API पर smoke test पास: `health 200`, `POST /jobs 201`, `GET /jobs 200`, `apply 201`, `accept 200`, `payment guard 400 (before completion)`, `admin overview: 200 (admin) / 403 (worker)`। (टेस्ट डेटा ऑटो-क्लीन किया गया।)
 - [x] **P1.3 — Admin Panel Real Protection & Access:**

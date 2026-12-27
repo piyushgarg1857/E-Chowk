@@ -38,6 +38,17 @@ export function getSession(): Session | null {
     return null;
   }
 }
+export function isProfileComplete(u?: ApiUser | null): boolean {
+  if (!u) return false;
+  if (u.role === "admin") return true;
+  const name = String(u["full_name"] ?? "").trim();
+  const loc = String(u["current_location"] ?? "").trim();
+  const skill = String(u["skill_category"] ?? "").trim();
+  if (!name || !loc) return false;
+  if (u.role === "worker" && !skill) return false;
+  return true;
+}
+
 export function setSession(session: Session | null) {
   if (typeof window === "undefined") return;
   if (session) window.localStorage.setItem(SESSION_KEY, JSON.stringify(session));

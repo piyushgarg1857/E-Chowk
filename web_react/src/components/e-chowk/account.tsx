@@ -33,7 +33,7 @@ import {
   DialogFooter,
 } from "@/components/ui/dialog";
 import { useDemo } from "@/lib/e-chowk/store";
-import { api, ApiError, setSession, type Session } from "@/lib/e-chowk/api";
+import { api, ApiError, isProfileComplete, setSession, type Session } from "@/lib/e-chowk/api";
 import { skills, payments, ratings, rupees, dateLabel, type Role, type User } from "@/lib/e-chowk/data";
 import {
   Brand,
@@ -79,11 +79,19 @@ export function Login() {
     const token = String(r["access_token"] ?? r["accessToken"] ?? "");
     if (!token || !r["user"]) throw new ApiError("Unexpected sign-in response.", 500);
     const s = { access_token: token, user: r["user"] as Session["user"] };
-    if (s.user.role === "worker" || s.user.role === "employer") {
+    if (s.user.role === "worker" || s.user.role === "employer" || s.user.role === "admin") {
       signIn(s);
       setRole(s.user.role);
-      toast.success("Signed in · स्वागत है");
-      void navigate({ to: s.user.role === "worker" ? "/worker" : "/employer" });
+      if (s.user.role === "admin") {
+        toast.success("Admin signed in · स्वागत है");
+        void navigate({ to: "/admin" });
+      } else if (!isProfileComplete(s.user)) {
+        toast.success("स्वागत है! अपनी प्रोफाइल पूरी करें।");
+        void navigate({ to: "/onboarding" });
+      } else {
+        toast.success("Signed in · स्वागत है");
+        void navigate({ to: s.user.role === "worker" ? "/worker" : "/employer" });
+      }
     } else {
       setPending(s);
       signIn(s);

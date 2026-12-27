@@ -29,7 +29,7 @@ import {
 } from "@/components/e-chowk/shared";
 import { useDemo } from "@/lib/e-chowk/store";
 import { pageHead, skills } from "@/lib/e-chowk/data";
-import { api, ApiError, type Session } from "@/lib/e-chowk/api";
+import { api, ApiError, isProfileComplete, type Session } from "@/lib/e-chowk/api";
 import { isFirebaseConfigured, getGoogleIdToken } from "@/lib/e-chowk/firebase";
 import { toast } from "sonner";
 import workersPhoto from "@/assets/workers.jpg";
@@ -107,10 +107,18 @@ function Home() {
         if (!token || !r["user"]) throw new ApiError("Sign-in failed", 500);
         const s = { access_token: token, user: r["user"] as Session["user"] };
         signIn(s);
-        const userRole = (s.user.role as "worker" | "employer") || "worker";
+        const userRole = (s.user.role as "worker" | "employer" | "admin") || "worker";
         setRole(userRole);
-        toast.success("Signed in · स्वागत है");
-        void navigate({ to: userRole === "worker" ? "/worker" : "/employer" });
+        if (userRole === "admin") {
+          toast.success("Admin signed in · स्वागत है");
+          void navigate({ to: "/admin" });
+        } else if (!isProfileComplete(s.user)) {
+          toast.success("स्वागत है! अपनी प्रोफाइल पूरी करें।");
+          void navigate({ to: "/onboarding" });
+        } else {
+          toast.success("Signed in · स्वागत है");
+          void navigate({ to: userRole === "worker" ? "/worker" : "/employer" });
+        }
       } catch (err) {
         setLoginError(err instanceof ApiError ? err.message : "Verification failed");
       } finally {
@@ -130,10 +138,18 @@ function Home() {
       if (!token || !r["user"]) throw new ApiError("Sign-in failed", 500);
       const s = { access_token: token, user: r["user"] as Session["user"] };
       signIn(s);
-      const userRole = (s.user.role as "worker" | "employer") || "worker";
+      const userRole = (s.user.role as "worker" | "employer" | "admin") || "worker";
       setRole(userRole);
-      toast.success("Signed in with Google · स्वागत है");
-      void navigate({ to: userRole === "worker" ? "/worker" : "/employer" });
+      if (userRole === "admin") {
+        toast.success("Admin signed in · स्वागत है");
+        void navigate({ to: "/admin" });
+      } else if (!isProfileComplete(s.user)) {
+        toast.success("स्वागत है! अपनी प्रोफाइल पूरी करें।");
+        void navigate({ to: "/onboarding" });
+      } else {
+        toast.success("Signed in with Google · स्वागत है");
+        void navigate({ to: userRole === "worker" ? "/worker" : "/employer" });
+      }
     } catch (err) {
       setLoginError(err instanceof ApiError ? err.message : err instanceof Error ? err.message : "Google sign-in failed");
     } finally {
