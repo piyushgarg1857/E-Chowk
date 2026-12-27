@@ -2,17 +2,13 @@ import { createContext, useContext, useEffect, useState, type ReactNode } from "
 import { useRouterState } from "@tanstack/react-router";
 import { toast } from "sonner";
 import {
-  users as seedUsers,
-  jobs as seedJobs,
-  applications as seedApplications,
-  notifications as seedNotifications,
   type Role,
   type User,
   type Job,
   type JobApplication,
+  type Notification,
   type AgentConversation,
 } from "./data";
-import { mockMarketplaceService } from "./mock-service";
 import { api, ApiError, getSession, onSessionChange, setSession, toUser, type Session } from "./api";
 const errText = (e: unknown) =>
   e instanceof ApiError ? e.message : "Something went wrong. Please try again.";
@@ -29,10 +25,10 @@ function useDemoState() {
   useEffect(() => {
     setRole(workspaceRole);
   }, [workspaceRole]);
-  const [users, setUsers] = useState(seedUsers);
-  const [jobs, setJobs] = useState(seedJobs);
-  const [applications, setApplications] = useState(seedApplications);
-  const [notifications, setNotifications] = useState(seedNotifications);
+  const [users, setUsers] = useState<User[]>([]);
+  const [jobs, setJobs] = useState<Job[]>([]);
+  const [applications, setApplications] = useState<JobApplication[]>([]);
+  const [notifications, setNotifications] = useState<Notification[]>([]);
   const [messages, setMessages] = useState<AgentConversation[]>([
     {
       id: "hello",
@@ -52,7 +48,7 @@ function useDemoState() {
   });
   const [liveJobs, setLiveJobs] = useState<Job[] | null>(null);
   const [liveApps, setLiveApps] = useState<JobApplication[]>([]);
-  const [liveNotes, setLiveNotes] = useState<typeof seedNotifications | null>(null);
+  const [liveNotes, setLiveNotes] = useState<Notification[] | null>(null);
   const [liveWorkers, setLiveWorkers] = useState<User[]>([]);
   const [agentSessionId, setAgentSessionId] = useState<string | null>(null);
   useEffect(() => {
@@ -202,9 +198,21 @@ function useDemoState() {
     }
   }
   const liveUser = me || (session?.user ? toUser(session.user as Record<string, unknown>) : null);
-  const demoUser =
-    users.find((user) => user.id === (workspaceRole === "employer" ? "e1" : "w1")) ?? seedUsers[0];
-  const currentUser: User = live && liveUser ? liveUser : (demoUser as User);
+  const emptyUser: User = {
+    id: "",
+    role: workspaceRole,
+    full_name: "",
+    phone_number: "",
+    skill_category: "",
+    current_location: "",
+    daily_wage: 0,
+    is_available: false,
+    rating: 0,
+    source: "web",
+    experience: 0,
+    distance: 0,
+  };
+  const currentUser: User = live && liveUser ? liveUser : emptyUser;
   async function updateProfile(patch: Partial<User>): Promise<boolean> {
     if (live) {
       try {
@@ -223,9 +231,8 @@ function useDemoState() {
         return false;
       }
     }
-    setUsers((prev) => prev.map((u) => (u.id === currentUser?.id ? { ...u, ...patch } : u)));
-    toast.success("Profile updated · डेमो प्रोफाइल अपडेट हो गई");
-    return true;
+    toast.error("Please sign in first to update your profile.");
+    return false;
   }
   async function apply(job: Job) {
     if (live) {
@@ -239,37 +246,8 @@ function useDemoState() {
       }
       return;
     }
-    const error = mockMarketplaceService.validateApply(
-      workspaceRole,
-      job,
-      applications.some((a) => a.job_id === job.id && a.worker_id === "w1"),
-    );
-    if (error) {
-      toast.error(error);
-      return;
-    }
-    setApplications((prev) => [
-      ...prev,
-      {
-        id: crypto.randomUUID(),
-        job_id: job.id,
-        worker_id: "w1",
-        status: "pending",
-        created_at: "2026-10-07",
-      },
-    ]);
-    setNotifications((prev) => [
-      {
-        id: crypto.randomUUID(),
-        title: "Application submitted",
-        body: `${job.title} · waiting for employer review. Demo only.`,
-        type: "application",
-        read: false,
-        time: "Just now",
-      },
-      ...prev,
-    ]);
-    toast.success("Application sent in demo · आवेदन भेज दिया");
+    toast.error("Please sign in first to apply for jobs.");
+    return;
   }
   async function createJob(
     job: Omit<Job, "id" | "employer_id" | "employer" | "distance">,
@@ -392,15 +370,10 @@ function useDemoState() {
     signIn,
     signOut,
     ensureJob,
-    users: live ? [currentUser, ...liveWorkers] : users,
-    jobs: live
-      ? (liveJobs ?? [])
-      : jobs.map((job) => ({
-          ...job,
-          employer: users.find((user) => user.id === job.employer_id)?.full_name || job.employer,
-        })),
-    applications: live ? liveApps : applications,
-    notifications: live ? (liveNotes ?? []) : notifications,
+    users: live ? [currentUser, ...liveWorkers] : [],
+    jobs: live ? (liveJobs ?? []) : [],
+    applications: live ? liveApps : [],
+    notifications: live ? (liveNotes ?? []) : [],
     messages,
     setMessages,
     loggedIn,
