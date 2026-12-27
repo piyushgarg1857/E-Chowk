@@ -1,4 +1,4 @@
-name: Build E-Chowk Android APK
+name: Build E-Chowk Android APK & AAB
 
 on:
   push:
@@ -9,8 +9,8 @@ on:
   workflow_dispatch:
 
 jobs:
-  build-capacitor-apk:
-    name: Build React Capacitor APK (AWS API)
+  build-capacitor-release:
+    name: Build Signed React Capacitor APK & AAB (AWS API)
     runs-on: ubuntu-latest
     defaults:
       run:
@@ -55,18 +55,38 @@ jobs:
           VITE_FIREBASE_APP_ID: ${{ secrets.VITE_FIREBASE_APP_ID }}
         run: npm run build:azure
 
-      - name: Sync Web Bundle into Capacitor Android
+      - name: Sync Web Bundle & Plugins into Capacitor Android
         run: npx cap sync android
 
-      - name: Build Installable Android APK
+      - name: Decode Android Upload Keystore
+        run: |
+          echo "${{ secrets.ANDROID_KEYSTORE_BASE64 }}" | base64 -d > "${{ runner.temp }}/echowk-upload-key.jks"
+
+      - name: Build Signed Release APK & Play Store AAB
         working-directory: web_react/android
+        env:
+          KEYSTORE_PATH: ${{ runner.temp }}/echowk-upload-key.jks
+          KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
         run: |
           chmod +x gradlew
-          ./gradlew assembleDebug --no-daemon
+          ./gradlew assembleRelease bundleRelease --no-daemon
 
-      - name: Upload APK Artifact
+      - name: Remove Temporary Keystore from Runner
+        if: always()
+        run: rm -f "${{ runner.temp }}/echowk-upload-key.jks"
+
+      - name: Upload Signed Release APK Artifact
         uses: actions/upload-artifact@v4
         with:
-          name: echowk-react-android-apk
-          path: web_react/android/app/build/outputs/apk/debug/app-debug.apk
+          name: echowk-react-signed-apk
+          path: web_react/android/app/build/outputs/apk/release/app-release.apk
+          retention-days: 30
+
+      - name: Upload Signed Play Store AAB Artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: echowk-react-signed-aab
+          path: web_react/android/app/build/outputs/bundle/release/app-release.aab
           retention-days: 30

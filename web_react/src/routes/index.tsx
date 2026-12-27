@@ -30,7 +30,7 @@ import {
 import { useDemo } from "@/lib/e-chowk/store";
 import { pageHead, skills } from "@/lib/e-chowk/data";
 import { api, ApiError, type Session } from "@/lib/e-chowk/api";
-import { isFirebaseConfigured, signInWithGoogle } from "@/lib/e-chowk/firebase";
+import { isFirebaseConfigured, getGoogleIdToken } from "@/lib/e-chowk/firebase";
 import { toast } from "sonner";
 import workersPhoto from "@/assets/workers.jpg";
 export const Route = createFileRoute("/")({
@@ -123,8 +123,7 @@ function Home() {
     setLoginError("");
     setBusy(true);
     try {
-      const cred = await signInWithGoogle();
-      const idToken = await cred.user.getIdToken();
+      const idToken = await getGoogleIdToken();
       const res = await api.googleLogin({ idToken });
       const r = res as unknown as Record<string, unknown>;
       const token = String(r["access_token"] ?? r["accessToken"] ?? "");

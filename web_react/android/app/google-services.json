@@ -1,0 +1,47 @@
+{
+  "project_info": {
+    "project_number": "502176400250",
+    "project_id": "echowk-app-india",
+    "storage_bucket": "echowk-app-india.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:502176400250:android:322f8d172763b0a43d8cc3",
+        "android_client_info": {
+          "package_name": "in.echowk.app"
+        }
+      },
+      "oauth_client": [
+        {
+          "client_id": "502176400250-v3vrbjjt77b25n3qrp092vnlgiip0hje.apps.googleusercontent.com",
+          "client_type": 1,
+          "android_info": {
+            "package_name": "in.echowk.app",
+            "certificate_hash": "eb1bf11316394c0799c0fde46a2f023077ab9013"
+          }
+        },
+        {
+          "client_id": "502176400250-1uubgatttmbculk8rtv0v3fodbs9s13f.apps.googleusercontent.com",
+          "client_type": 3
+        }
+      ],
+      "api_key": [
+        {
+          "current_key": "AIzaSyAToqsOKe5BOS2uJjJHX0e2_dU0uSzq8XU"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": [
+            {
+              "client_id": "502176400250-1uubgatttmbculk8rtv0v3fodbs9s13f.apps.googleusercontent.com",
+              "client_type": 3
+            }
+          ]
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}

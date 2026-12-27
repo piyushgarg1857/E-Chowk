@@ -1,4 +1,6 @@
 import { initializeApp, getApps, getApp, type FirebaseApp } from "firebase/app";
+import { Capacitor } from "@capacitor/core";
+import { FirebaseAuthentication } from "@capacitor-firebase/authentication";
 import {
   getAuth,
   GoogleAuthProvider,
@@ -101,4 +103,22 @@ export async function signInWithGoogle(): Promise<UserCredential> {
   const provider = new GoogleAuthProvider();
   provider.setCustomParameters({ prompt: "select_account" });
   return signInWithPopup(currentAuth, provider);
+}
+
+/**
+ * Unified Google Sign-In ID token helper:
+ * - On native Android/iOS (Capacitor), uses the native Google Sign-In SDK.
+ * - On Web browsers, uses Firebase Auth popup flow.
+ */
+export async function getGoogleIdToken(): Promise<string> {
+  if (Capacitor.isNativePlatform()) {
+    await FirebaseAuthentication.signInWithGoogle();
+    const tokenRes = await FirebaseAuthentication.getIdToken({ forceRefresh: false });
+    if (!tokenRes.token) {
+      throw new Error("Could not retrieve Google ID token on mobile.");
+    }
+    return tokenRes.token;
+  }
+  const cred = await signInWithGoogle();
+  return cred.user.getIdToken();
 }

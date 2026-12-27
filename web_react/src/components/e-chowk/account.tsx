@@ -53,7 +53,7 @@ import {
   setupRecaptcha,
   sendFirebaseOtp,
   confirmFirebaseOtp,
-  signInWithGoogle,
+  getGoogleIdToken,
 } from "@/lib/e-chowk/firebase";
 export function Login() {
   const navigate = useNavigate();
@@ -95,8 +95,7 @@ export function Login() {
     setError("");
     setBusy(true);
     try {
-      const cred = await signInWithGoogle();
-      const idToken = await cred.user.getIdToken();
+      const idToken = await getGoogleIdToken();
       const res = await api.googleLogin({ idToken });
       completeSignIn(res);
     } catch (e) {
