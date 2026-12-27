@@ -1,0 +1,7 @@
+<?xml version='1.0' encoding='utf-8'?>
+<resources>
+    <string name="app_name">E-Chowk</string>
+    <string name="title_activity_main">E-Chowk</string>
+    <string name="package_name">in.echowk.app</string>
+    <string name="custom_url_scheme">in.echowk.app</string>
+</resources>
