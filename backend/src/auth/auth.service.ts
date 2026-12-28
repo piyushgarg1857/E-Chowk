@@ -1,4 +1,4 @@
-import { Injectable, BadRequestException, UnauthorizedException } from '@nestjs/common';
+import { Injectable, BadRequestException, OnModuleInit, UnauthorizedException } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { Repository } from 'typeorm';
 import { User } from './user.entity';
@@ -14,7 +14,7 @@ interface VolatileOtp {
 }
 
 @Injectable()
-export class AuthService {
+export class AuthService implements OnModuleInit {
   private readonly twilioClient?: twilio.Twilio;
   private readonly sesClient = new SESClient({
     region: process.env.AWS_REGION || process.env.AWS_DEFAULT_REGION || 'ap-south-1',
@@ -28,6 +28,21 @@ export class AuthService {
     const accountSid = process.env.TWILIO_ACCOUNT_SID;
     const authToken = process.env.TWILIO_AUTH_TOKEN;
     if (accountSid && authToken) this.twilioClient = new twilio.Twilio(accountSid, authToken);
+  }
+
+  async onModuleInit() {
+    try {
+      await this.userRepository.query(`
+        CREATE TABLE IF NOT EXISTS email_otps (
+          email VARCHAR(255) PRIMARY KEY,
+          code VARCHAR(10) NOT NULL,
+          expires_at TIMESTAMPTZ NOT NULL,
+          created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+        );
+      `);
+    } catch {
+      // Non-fatal in unit test environments without live Postgres
+    }
   }
 
   async sendOtp(phone: string, channel: 'sms' | 'whatsapp' = 'sms') {
@@ -155,11 +170,21 @@ export class AuthService {
     }
 
     const code = Math.floor(100000 + Math.random() * 900000).toString();
-    this.volatileEmailOtps.set(email, {
-      code,
-      expiresAt: Date.now() + 10 * 60 * 1000, // 10 minutes
-      channel: 'email',
-    });
+    const expiresAt = new Date(Date.now() + 10 * 60 * 1000);
+    try {
+      await this.userRepository.query(
+        `INSERT INTO email_otps (email, code, expires_at, created_at)
+         VALUES ($1, $2, $3, NOW())
+         ON CONFLICT (email) DO UPDATE SET code = $2, expires_at = $3, created_at = NOW()`,
+        [email, code, expiresAt.toISOString()],
+      );
+    } catch {
+      this.volatileEmailOtps.set(email, {
+        code,
+        expiresAt: expiresAt.getTime(),
+        channel: 'email',
+      });
+    }
 
     const fromEmail = process.env.SES_FROM_EMAIL?.trim() || 'piyushgarg5931@gmail.com';
     try {
@@ -206,12 +231,29 @@ export class AuthService {
 
   async verifyEmailOtp(rawEmail: string, otp: string) {
     const email = (rawEmail || '').trim().toLowerCase();
-    const cached = this.volatileEmailOtps.get(email);
+    let valid = false;
 
-    if (!cached || cached.expiresAt <= Date.now() || cached.code !== otp) {
+    try {
+      const rows = (await this.userRepository.query(
+        `SELECT code, expires_at FROM email_otps WHERE email = $1 LIMIT 1`,
+        [email],
+      )) as Array<{ code: string; expires_at: string }>;
+      const row = rows?.[0];
+      if (row && row.code === otp && new Date(row.expires_at).getTime() > Date.now()) {
+        valid = true;
+        await this.userRepository.query(`DELETE FROM email_otps WHERE email = $1`, [email]);
+      }
+    } catch {
+      const cached = this.volatileEmailOtps.get(email);
+      if (cached && cached.expiresAt > Date.now() && cached.code === otp) {
+        valid = true;
+        this.volatileEmailOtps.delete(email);
+      }
+    }
+
+    if (!valid) {
       throw new UnauthorizedException('Invalid or expired Email OTP (अमान्य या समाप्त OTP)');
     }
-    this.volatileEmailOtps.delete(email);
 
     let user = await this.userRepository.findOne({ where: { email } });
     if (!user) {

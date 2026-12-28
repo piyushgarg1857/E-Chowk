@@ -39,7 +39,7 @@ export class PaymentsService {
   async confirm(userId: string, id: string, providerReference?: string) {
     const payment = await this.get(userId, id);
     if (payment.payer_id !== userId) throw new ForbiddenException('Only the payer can confirm payment');
-    if (payment.status === 'confirmed') return payment;
+    if (payment.status === 'paid' || payment.status === 'confirmed') return payment;
     payment.status = 'paid';
     payment.provider_reference = providerReference || payment.provider_reference;
     return this.payments.save(payment);

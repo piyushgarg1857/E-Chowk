@@ -1,6 +1,6 @@
 # E-Chowk — Master Production Roadmap (Web-First → Mobile-Next)
 
-> **Last Updated:** 2026-12-27  
+> **Last Updated:** 2026-12-28  
 > **Strategy:** पहले पूरा **Web App (`web_react`) + Backend (`backend`)** मार्केट-रेडी और 100% रियल डेटा/फ़्लो पर परफेक्ट करना (क्योंकि GitHub Actions → AWS डिप्लॉयमेंट सिर्फ़ ~2 मिनट का है), फिर उसी `web_react` कोडबेस को **Capacitor Android APK / Play Store `.aab`** में मोबाइल-ओरिएंटेड पॉलिश के साथ फ़ाइनल करना।
 
 ---
@@ -65,8 +65,18 @@
   - Live AWS API पर smoke test पास: `health 200`, `POST /jobs 201`, `GET /jobs 200`, `apply 201`, `accept 200`, `payment guard 400 (before completion)`, `admin overview: 200 (admin) / 403 (worker)`। (टेस्ट डेटा ऑटो-क्लीन किया गया।)
 - [x] **P1.3 — Admin Panel Real Protection & Access:**
   - `piyushgarg8764@gmail.com` (`रौनक`) को AWS RDS में `admin` रोल दिया गया।
-- [x] **P1.4 — Security Hardening (Backend):**
+- [x] **P1.4 — Security Hardening (Backend & Android):**
   - `backend/src/main.ts` में OTP endpoints पर Rate Limiting (5 send/min, 10 verify/min per IP → `HTTP 429`) और Security Headers (`X-Content-Type-Options`, `X-Frame-Options`, `Referrer-Policy`, `HSTS`) जोड़े।
+  - `backend/src/auth/auth.service.ts` में Email OTPs को in-memory `Map` से PostgreSQL `email_otps` टेबल में शिफ्ट किया, `verifyFirebaseLogin` में Firebase ID token वेरिफ़िकेशन जोड़ा, और `PATCH /auth/role` पर `admin` सुरक्षा लगाई।
+  - `AndroidManifest.xml` में `android:allowBackup="false"` किया।
+- [x] **P1.6 — Live Admin Panel CRUD & Full Job Lifecycle:**
+  - `/admin` को लाइव AWS RDS `/admin/*` APIs से जोड़ा (Users/Jobs ग्राफ़िकल Edit/Delete + Audit Trail)।
+  - Worker Apply → Employer Accept/Assign → Worker Start → Worker Complete → Employer Cancel का पूरा transaction-safe फ़्लो ठीक किया।
+  - Completed Job पर लाइव **Record/Confirm Payment** और **1–5 Star Rating** (auto-updating `users.rating`) UI जोड़ा।
+- [x] **P1.7 — Live Digital Khata & Full Editable Profile:**
+  - `HistoryPage` (Digital Khata) से सारा डेमो डेटा हटाकर लाइव `/payments` व `/trust/users/:userId` से जोड़ा + सभी empty states पूरे किए।
+  - Worker व Employer प्रोफ़ाइल में **Mobile / Contact Number**, **Bio**, **Experience**, और **Profile Photo Upload** (`256×256` compressed) जोड़ा।
+  - Worker/Employer वर्कस्पेस रोल isolation और मोबाइल-फ़्रेंडली हीरो auto-redirect ठीक किया।
 - [ ] **P1.5 — Full Hindi + English Language Consistency:**
   - हर स्क्रीन पर यूज़र-फ़्रेंडली हिंदी/English लेबल्स और स्पष्ट error toasts (कोई अंग्रेज़ी तकनीकी एरर यूज़र को न दिखे)।
 

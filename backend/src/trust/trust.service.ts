@@ -6,6 +6,7 @@ import { Job } from '../jobs/job.entity';
 import { JobApplication } from '../jobs/application.entity';
 import { CreateRatingDto } from './rating.dto';
 import { AuditService } from '../audit/audit.service';
+import { User } from '../auth/user.entity';
 
 @Injectable()
 export class TrustService {
@@ -52,6 +53,12 @@ export class TrustService {
       job_id: jobId, from_user_id: userId, to_user_id: toUser,
       score: dto.score, comment: dto.comment ?? null,
     }));
+    // Keep denormalized average rating in sync on the users table
+    const summary = await this.summary(toUser);
+    await this.ratings.manager.getRepository(User).update(
+      { id: toUser },
+      { rating: Math.round(summary.average_rating * 10) / 10 },
+    );
     await this.audit.record(userId, 'rating.created', 'rating', saved.id, { job_id: jobId, to_user_id: toUser, score: dto.score });
     return saved;
   }

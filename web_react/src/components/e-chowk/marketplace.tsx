@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { Link } from "@tanstack/react-router";
 import {
   Mic,
@@ -41,6 +41,7 @@ import {
   Timeline,
 } from "./shared";
 import { useDemo } from "@/lib/e-chowk/store";
+import { api, ApiError } from "@/lib/e-chowk/api";
 import { skills, hindiSkills, rupees, dateLabel, type Job, type User } from "@/lib/e-chowk/data";
 import { toast } from "sonner";
 
@@ -1138,19 +1139,11 @@ export function JobDetails({ jobId }: { jobId: string }) {
             </section>
           )}
           {job.status === "completed" && (
-            <section className="panel">
-              <h3>Completion record</h3>
-              <div className="between mt-4">
-                <div>
-                  <strong>{rupees(job.offered_wage * job.duration_days)} recorded</strong>
-                  <p className="small muted">Khata payment record</p>
-                </div>
-                <Pill tone="success">Completed</Pill>
-              </div>
-              <Link to="/history" className="text-link mt-4">
-                View digital khata <ArrowRight />
-              </Link>
-            </section>
+            <CompletionActions
+              job={job}
+              isEmployer={own}
+              isWorker={isAssignedWorker}
+            />
           )}
         </div>
         <aside className="stack">
@@ -1354,5 +1347,251 @@ export function JobDetails({ jobId }: { jobId: string }) {
         </aside>
       </div>
     </AppShell>
+  );
+}
+
+function CompletionActions({
+  job,
+  isEmployer,
+  isWorker,
+}: {
+  job: Job;
+  isEmployer: boolean;
+  isWorker: boolean;
+}) {
+  const { refresh } = useDemo();
+  const [score, setScore] = useState(5);
+  const [comment, setComment] = useState("");
+  const [ratingBusy, setRatingBusy] = useState(false);
+  const [ratedDone, setRatedDone] = useState(false);
+
+  const [paymentRow, setPaymentRow] = useState<{
+    id: string;
+    amount: number;
+    status: string;
+    provider?: string;
+  } | null>(null);
+  const [payAmount, setPayAmount] = useState(
+    String(Math.max(0, (job.offered_wage || 0) * (job.duration_days || 1))),
+  );
+  const [payMethod, setPayMethod] = useState("cash");
+  const [payBusy, setPayBusy] = useState(false);
+
+  useEffect(() => {
+    let active = true;
+    api
+      .payments()
+      .then((rows) => {
+        if (!active) return;
+        const found = rows.find((r) => String(r["job_id"] ?? "") === job.id);
+        if (found) {
+          setPaymentRow({
+            id: String(found["id"] ?? ""),
+            amount: Number(found["amount"] ?? 0) || 0,
+            status: String(found["status"] ?? "pending").toLowerCase(),
+            provider: found["provider"] ? String(found["provider"]) : "manual",
+          });
+        }
+      })
+      .catch(() => null);
+    return () => {
+      active = false;
+    };
+  }, [job.id]);
+
+  const handleRecordPayment = async () => {
+    if (!job.assigned_worker_id) {
+      toast.error("Assigned worker details missing");
+      return;
+    }
+    const amt = Number(payAmount);
+    if (!Number.isFinite(amt) || amt <= 0) {
+      toast.error("Please enter a valid payment amount");
+      return;
+    }
+    setPayBusy(true);
+    try {
+      const created = await api.createPayment({
+        job_id: job.id,
+        payee_id: job.assigned_worker_id,
+        amount: amt,
+        provider: payMethod,
+      });
+      setPaymentRow({
+        id: String(created["id"] ?? ""),
+        amount: Number(created["amount"] ?? amt),
+        status: String(created["status"] ?? "pending").toLowerCase(),
+        provider: String(created["provider"] ?? payMethod),
+      });
+      toast.success("Payment recorded · भुगतान दर्ज हो गया");
+    } catch (err) {
+      toast.error(err instanceof ApiError ? err.message : "Could not record payment");
+    } finally {
+      setPayBusy(false);
+    }
+  };
+
+  const handleConfirmPayment = async () => {
+    if (!paymentRow?.id) return;
+    setPayBusy(true);
+    try {
+      const confirmed = await api.confirmPayment(paymentRow.id);
+      setPaymentRow({
+        id: String(confirmed["id"] ?? paymentRow.id),
+        amount: Number(confirmed["amount"] ?? paymentRow.amount),
+        status: String(confirmed["status"] ?? "paid").toLowerCase(),
+        provider: String(confirmed["provider"] ?? paymentRow.provider),
+      });
+      toast.success("Payment confirmed as paid · भुगतान पूर्ण!");
+    } catch (err) {
+      toast.error(err instanceof ApiError ? err.message : "Could not confirm payment");
+    } finally {
+      setPayBusy(false);
+    }
+  };
+
+  const handleSubmitRating = async () => {
+    setRatingBusy(true);
+    try {
+      await api.rateJob(job.id, score, comment.trim() || undefined);
+      setRatedDone(true);
+      await refresh();
+      toast.success("Rating submitted · रेटिंग सेव हो गई!");
+    } catch (err) {
+      const msg = err instanceof ApiError ? err.message : "Could not submit rating";
+      if (msg.toLowerCase().includes("already rated")) {
+        setRatedDone(true);
+        toast.info("You have already rated this job.");
+      } else {
+        toast.error(msg);
+      }
+    } finally {
+      setRatingBusy(false);
+    }
+  };
+
+  const isPaid = paymentRow && ["paid", "confirmed"].includes(paymentRow.status);
+
+  return (
+    <section className="panel space-y-5">
+      <div className="between">
+        <h3>Completion record · काम पूरा हुआ</h3>
+        <Pill tone="success">Completed</Pill>
+      </div>
+
+      {/* Payment Ledger Block */}
+      <div className="p-4 rounded-xl border bg-muted/30 space-y-3">
+        <div className="between flex-wrap gap-2">
+          <div>
+            <strong className="text-sm">Payment · भुगतान का हिसाब</strong>
+            <p className="small muted">
+              Expected: {rupees(job.offered_wage * job.duration_days)}
+            </p>
+          </div>
+          {paymentRow ? (
+            <Pill tone={isPaid ? "success" : "warm"}>
+              {isPaid ? "Paid · पूर्ण" : "Pending · बाकी"}
+            </Pill>
+          ) : (
+            <Pill tone="neutral">Not recorded yet</Pill>
+          )}
+        </div>
+
+        {paymentRow ? (
+          <div className="between flex-wrap gap-2 pt-1">
+            <span className="small">
+              <strong>{rupees(paymentRow.amount)}</strong> via {paymentRow.provider || "manual"}
+            </span>
+            {isEmployer && !isPaid && (
+              <Button size="sm" disabled={payBusy} onClick={() => void handleConfirmPayment()}>
+                <Check className="h-3.5 w-3.5" />
+                {payBusy ? "Confirming..." : "Mark as Paid · भुगतान हो गया"}
+              </Button>
+            )}
+          </div>
+        ) : isEmployer ? (
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-2 pt-1">
+            <input
+              type="number"
+              min={1}
+              className="filter-input w-full"
+              aria-label="Payment amount"
+              value={payAmount}
+              onChange={(e) => setPayAmount(e.target.value)}
+              placeholder="Amount ₹"
+            />
+            <select
+              className="filter-input w-full"
+              aria-label="Payment method"
+              value={payMethod}
+              onChange={(e) => setPayMethod(e.target.value)}
+            >
+              <option value="cash">Cash · नकद</option>
+              <option value="upi">UPI</option>
+              <option value="bank">Bank Transfer</option>
+            </select>
+            <Button size="sm" disabled={payBusy} onClick={() => void handleRecordPayment()}>
+              <Wallet className="h-3.5 w-3.5" />
+              {payBusy ? "Saving..." : "Record payment"}
+            </Button>
+          </div>
+        ) : (
+          <p className="small muted">Employer will record and confirm your payment here.</p>
+        )}
+      </div>
+
+      {/* Rating Block */}
+      {(isEmployer || isWorker) && (
+        <div className="p-4 rounded-xl border bg-background space-y-3">
+          <div className="between">
+            <strong className="text-sm">
+              {isEmployer
+                ? `Rate ${job.assigned_worker_name || "worker"} · कारीगर को रेटिंग दें`
+                : `Rate ${job.employer || "employer"} · नियोक्ता को रेटिंग दें`}
+            </strong>
+            {ratedDone && <Pill tone="success">Rated · धन्यवाद!</Pill>}
+          </div>
+
+          {!ratedDone && (
+            <>
+              <div className="flex items-center gap-1.5">
+                {[1, 2, 3, 4, 5].map((n) => (
+                  <button
+                    key={n}
+                    type="button"
+                    aria-label={`Rate ${n} stars`}
+                    onClick={() => setScore(n)}
+                    className="p-1 cursor-pointer transition-transform hover:scale-110"
+                  >
+                    <Star
+                      className={`h-6 w-6 ${
+                        n <= score
+                          ? "fill-amber-400 text-amber-400"
+                          : "text-muted-foreground/40"
+                      }`}
+                    />
+                  </button>
+                ))}
+                <span className="small muted ml-2">{score}/5</span>
+              </div>
+              <textarea
+                rows={2}
+                className="filter-input w-full"
+                placeholder="Write a short review (optional) · अपना अनुभव लिखें..."
+                value={comment}
+                onChange={(e) => setComment(e.target.value)}
+              />
+              <Button size="sm" disabled={ratingBusy} onClick={() => void handleSubmitRating()}>
+                {ratingBusy ? "Submitting..." : "Submit rating · रेटिंग भेजें"}
+              </Button>
+            </>
+          )}
+        </div>
+      )}
+
+      <Link to="/history" className="text-link">
+        View digital khata <ArrowRight />
+      </Link>
+    </section>
   );
 }
