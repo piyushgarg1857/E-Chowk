@@ -94,7 +94,7 @@
   - निजी/सीमित S3 बकेट या pre-signed URLs से कारीगर की प्रोफ़ाइल फ़ोटो और काम की फ़ोटो अपलोड।
 - [x] **P2.4 — SEO & Web Performance:**
   - `favicon.png`, `manifest.json`, `theme-color`, `apple-touch-icon` (PWA installable) जोड़े।
-  - [ ] बड़े Shiki/Mermaid बंडल्स को lazy-load करना।
+  - `ai-elements/message.tsx` से unused Shiki/Mermaid/Cytoscape/Math/CJK plugins हटाकर ~16+ MB बंडल ब्लोट हटाया (5,292 → 2,908 modules, build 4× तेज़)।
 - [ ] **P2.5 — Automated Backups & Monitoring:**
   - CloudWatch alarms (EC2 CPU/disk/health), uptime check, और RDS snapshot retention वेरिफाई करना।
 
