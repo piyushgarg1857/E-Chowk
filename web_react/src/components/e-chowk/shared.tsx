@@ -56,18 +56,35 @@ export function Avatar({
   name,
   large = false,
   tone = 0,
+  src,
 }: {
   name: string;
   large?: boolean;
   tone?: number;
+  src?: string | null;
 }) {
+  const safeName = (name || "U").trim();
+  const initials = safeName
+    .split(" ")
+    .filter(Boolean)
+    .map((s) => s[0])
+    .slice(0, 2)
+    .join("")
+    .toUpperCase();
+  if (src) {
+    return (
+      <span className={`avatar ${large ? "large" : ""} overflow-hidden p-0`}>
+        <img
+          src={src}
+          alt={safeName}
+          className="h-full w-full object-cover rounded-full"
+        />
+      </span>
+    );
+  }
   return (
     <span className={`avatar ${large ? "large" : ""} tone-${tone}`}>
-      {name
-        .split(" ")
-        .map((s) => s[0])
-        .slice(0, 2)
-        .join("")}
+      {initials || "U"}
     </span>
   );
 }

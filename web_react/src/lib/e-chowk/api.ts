@@ -43,10 +43,45 @@ export function isProfileComplete(u?: ApiUser | null): boolean {
   if (u.role === "admin") return true;
   const name = String(u["full_name"] ?? "").trim();
   const loc = String(u["current_location"] ?? "").trim();
+  const phone = String(u["phone_number"] ?? "").replace(/\D/g, "");
   const skill = String(u["skill_category"] ?? "").trim();
-  if (!name || !loc) return false;
+  if (!name || !loc || phone.length < 10) return false;
   if (u.role === "worker" && !skill) return false;
   return true;
+}
+
+export async function resizeImageToDataUrl(file: File, size = 256): Promise<string> {
+  if (!file.type.startsWith("image/")) {
+    throw new Error("Please select a JPG, PNG, or WebP image.");
+  }
+  if (file.size > 8 * 1024 * 1024) {
+    throw new Error("Image must be smaller than 8 MB.");
+  }
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onerror = () => reject(new Error("Could not read image file."));
+    reader.onload = () => {
+      const img = new Image();
+      img.onerror = () => reject(new Error("Invalid image file."));
+      img.onload = () => {
+        const canvas = document.createElement("canvas");
+        canvas.width = size;
+        canvas.height = size;
+        const ctx = canvas.getContext("2d");
+        if (!ctx) {
+          reject(new Error("Image processing unavailable."));
+          return;
+        }
+        const minSide = Math.min(img.width, img.height);
+        const sx = (img.width - minSide) / 2;
+        const sy = (img.height - minSide) / 2;
+        ctx.drawImage(img, sx, sy, minSide, minSide, 0, 0, size, size);
+        resolve(canvas.toDataURL("image/jpeg", 0.82));
+      };
+      img.src = String(reader.result);
+    };
+    reader.readAsDataURL(file);
+  });
 }
 
 export function setSession(session: Session | null) {
@@ -132,14 +167,17 @@ export function toUser(o: Record<string, unknown>): User {
   return {
     id: str(o["id"]),
     role: (str(pick(o, "role"), "worker") as Role) || "worker",
-    full_name: str(pick(o, "full_name", "fullName", "name"), "E-Chowk user"),
+    full_name: str(pick(o, "full_name", "fullName", "name"), ""),
     phone_number: str(pick(o, "phone_number", "phoneNumber", "phone")).replace(/^\+91/, ""),
+    email: str(pick(o, "email")) || undefined,
+    avatar_url: str(pick(o, "avatar_url", "avatarUrl", "photo_url")) || undefined,
+    bio: str(pick(o, "bio")) || undefined,
     skill_category: str(pick(o, "skill_category", "skillCategory", "skill"), "—"),
     current_location: str(pick(o, "current_location", "currentLocation", "location"), "—"),
     daily_wage: num(pick(o, "daily_wage", "dailyWage")),
     is_available: Boolean(pick(o, "is_available", "isAvailable") ?? false),
     rating: num(pick(o, "rating", "average_rating", "averageRating")),
-    source: (str(pick(o, "source"), "web") as User["source"]) || "web",
+    source: (str(pick(o, "source", "registration_source"), "web") as User["source"]) || "web",
     experience: num(pick(o, "experience", "experience_years", "experienceYears")),
     distance: num(pick(o, "distance", "distance_km", "distanceKm")),
   };

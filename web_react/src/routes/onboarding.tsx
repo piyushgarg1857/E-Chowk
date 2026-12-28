@@ -3,10 +3,12 @@ import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
 import {
   ArrowLeft,
   ArrowRight,
+  Camera,
   Check,
   MapPin,
   Mic,
   MicOff,
+  Phone,
   Sparkles,
   UserRound,
   UsersRound,
@@ -16,9 +18,9 @@ import {
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Switch } from "@/components/ui/switch";
-import { Brand, IconBox, Pill } from "@/components/e-chowk/shared";
+import { Avatar, Brand, IconBox, Pill } from "@/components/e-chowk/shared";
 import { useDemo } from "@/lib/e-chowk/store";
-import { api, ApiError, getSession, setSession } from "@/lib/e-chowk/api";
+import { api, ApiError, getSession, resizeImageToDataUrl, setSession } from "@/lib/e-chowk/api";
 import { hindiSkills, pageHead, skills, type Role } from "@/lib/e-chowk/data";
 import { toast } from "sonner";
 
@@ -146,6 +148,11 @@ function OnboardingPage() {
     currentUser?.role === "employer" ? "employer" : "worker",
   );
   const [fullName, setFullName] = useState(currentUser?.full_name || "");
+  const [phone, setPhone] = useState(
+    currentUser?.phone_number ? currentUser.phone_number.replace(/^\+91/, "") : "",
+  );
+  const [avatarUrl, setAvatarUrl] = useState(currentUser?.avatar_url || "");
+  const [uploadingPhoto, setUploadingPhoto] = useState(false);
   const [skill, setSkill] = useState(
     skills.includes(currentUser?.skill_category) ? currentUser.skill_category : "Electrician",
   );
@@ -250,6 +257,11 @@ function OnboardingPage() {
       setError("कृपया अपना नाम भरें।");
       return;
     }
+    const phoneDigits = phone.replace(/\D/g, "");
+    if (phoneDigits.length < 10) {
+      setError("कृपया अपना 10-अंकों का मोबाइल / संपर्क नंबर भरें।");
+      return;
+    }
     if (!location.trim()) {
       setError("कृपया अपना शहर या इलाका भरें।");
       return;
@@ -278,6 +290,8 @@ function OnboardingPage() {
 
       const updated = await api.updateProfile({
         full_name: fullName.trim(),
+        phone_number: phoneDigits.slice(-10),
+        avatar_url: avatarUrl || undefined,
         skill_category: skill,
         current_location: location.trim(),
         daily_wage: Number.isFinite(wageNum) && wageNum > 0 ? wageNum : undefined,
@@ -552,6 +566,45 @@ function OnboardingPage() {
                 </Pill>
               </div>
 
+              {/* Optional photo upload */}
+              <div className="flex items-center gap-4 p-3 rounded-xl border bg-muted/30">
+                <Avatar name={fullName || "U"} src={avatarUrl} large />
+                <div className="flex-1 space-y-1">
+                  <div className="text-xs font-semibold">प्रोफाइल फोटो (Optional)</div>
+                  <div className="flex flex-wrap gap-2">
+                    <label className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium rounded-md border bg-background hover:bg-muted cursor-pointer">
+                      <Camera className="h-3.5 w-3.5" />
+                      {uploadingPhoto ? "Uploading..." : avatarUrl ? "Change photo" : "Upload photo"}
+                      <input
+                        type="file"
+                        accept="image/jpeg,image/png,image/webp"
+                        className="hidden"
+                        onChange={(e) => {
+                          const file = e.target.files?.[0];
+                          if (!file) return;
+                          setUploadingPhoto(true);
+                          void resizeImageToDataUrl(file, 256)
+                            .then((url) => setAvatarUrl(url))
+                            .catch((err) =>
+                              toast.error(err instanceof Error ? err.message : "Invalid image"),
+                            )
+                            .finally(() => setUploadingPhoto(false));
+                        }}
+                      />
+                    </label>
+                    {avatarUrl && (
+                      <button
+                        type="button"
+                        className="text-xs text-muted-foreground underline"
+                        onClick={() => setAvatarUrl("")}
+                      >
+                        Remove
+                      </button>
+                    )}
+                  </div>
+                </div>
+              </div>
+
               <label className="form-field">
                 <span className="flex items-center gap-1.5">
                   <UserRound className="h-3.5 w-3.5" /> पूरा नाम · Full Name
@@ -562,6 +615,24 @@ function OnboardingPage() {
                   value={fullName}
                   onChange={(e) => setFullName(e.target.value)}
                 />
+              </label>
+
+              <label className="form-field">
+                <span className="flex items-center gap-1.5">
+                  <Phone className="h-3.5 w-3.5" /> मोबाइल / संपर्क नंबर · Mobile Number (+91)
+                </span>
+                <input
+                  type="tel"
+                  inputMode="numeric"
+                  maxLength={14}
+                  required
+                  placeholder="जैसे: 9876543210"
+                  value={phone}
+                  onChange={(e) => setPhone(e.target.value)}
+                />
+                <span className="text-[11px] text-muted-foreground">
+                  कॉल और WhatsApp संपर्क के लिए जरूरी है।
+                </span>
               </label>
 
               <div className="form-field">

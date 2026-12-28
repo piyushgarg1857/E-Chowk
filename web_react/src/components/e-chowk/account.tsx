@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Link, useNavigate } from "@tanstack/react-router";
 import {
   Phone,
@@ -22,6 +22,8 @@ import {
   CircleCheck,
   LockKeyhole,
   RefreshCw,
+  Camera,
+  Trash2,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Switch } from "@/components/ui/switch";
@@ -33,7 +35,14 @@ import {
   DialogFooter,
 } from "@/components/ui/dialog";
 import { useDemo } from "@/lib/e-chowk/store";
-import { api, ApiError, isProfileComplete, setSession, type Session } from "@/lib/e-chowk/api";
+import {
+  api,
+  ApiError,
+  isProfileComplete,
+  resizeImageToDataUrl,
+  setSession,
+  type Session,
+} from "@/lib/e-chowk/api";
 import { skills, rupees, dateLabel, type Role, type User } from "@/lib/e-chowk/data";
 import {
   Brand,
@@ -509,11 +518,17 @@ export function Profile() {
   const [editing, setEditing] = useState(false);
   const [refreshing, setRefreshing] = useState(false);
   const [savingProfile, setSavingProfile] = useState(false);
+  const [uploadingPhoto, setUploadingPhoto] = useState(false);
+  const fileInputRef = useRef<HTMLInputElement | null>(null);
   const [form, setForm] = useState({
-    name: currentUser?.full_name || "",
-    skill: currentUser?.skill_category || "Plumber",
-    city: currentUser?.current_location || "Jaipur",
-    wage: currentUser?.daily_wage || 800,
+    name: "",
+    phone: "",
+    skill: "Plumber",
+    city: "",
+    wage: "",
+    experience: "",
+    bio: "",
+    avatar_url: "",
   });
   const [prefs, setPrefs] = useState({
     jobs: true,
@@ -521,6 +536,60 @@ export function Profile() {
     calls: true,
     updates: false,
   });
+
+  const openEditModal = () => {
+    setForm({
+      name: currentUser?.full_name || "",
+      phone: currentUser?.phone_number ? currentUser.phone_number.replace(/^\+91/, "") : "",
+      skill: skills.includes(currentUser?.skill_category) ? currentUser.skill_category : "Plumber",
+      city:
+        currentUser?.current_location && currentUser.current_location !== "—"
+          ? currentUser.current_location
+          : "",
+      wage: currentUser?.daily_wage ? String(currentUser.daily_wage) : "",
+      experience: currentUser?.experience ? String(currentUser.experience) : "",
+      bio: currentUser?.bio || "",
+      avatar_url: currentUser?.avatar_url || "",
+    });
+    setEditing(true);
+  };
+
+  const handlePhotoFile = async (file: File | undefined, saveImmediately = false) => {
+    if (!file) return;
+    setUploadingPhoto(true);
+    try {
+      const dataUrl = await resizeImageToDataUrl(file, 256);
+      if (saveImmediately) {
+        await updateProfile({ avatar_url: dataUrl });
+      } else {
+        setForm((prev) => ({ ...prev, avatar_url: dataUrl }));
+      }
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "Could not process image.");
+    } finally {
+      setUploadingPhoto(false);
+      if (fileInputRef.current) fileInputRef.current.value = "";
+    }
+  };
+
+  const completenessItems = [
+    Boolean(currentUser?.full_name?.trim()),
+    Boolean(currentUser?.phone_number && currentUser.phone_number.replace(/\D/g, "").length >= 10),
+    Boolean(currentUser?.current_location && currentUser.current_location !== "—"),
+    Boolean(currentUser?.avatar_url),
+    ...(role === "worker"
+      ? [
+          Boolean(currentUser?.skill_category && currentUser.skill_category !== "—"),
+          Boolean(currentUser?.daily_wage && currentUser.daily_wage > 0),
+        ]
+      : [Boolean(currentUser?.bio?.trim())]),
+  ];
+  const completeness = Math.round(
+    (completenessItems.filter(Boolean).length / completenessItems.length) * 100,
+  );
+  const missingPhone =
+    !currentUser?.phone_number || currentUser.phone_number.replace(/\D/g, "").length < 10;
+
   return (
     <AppShell>
       <PageHeading
@@ -539,60 +608,88 @@ export function Profile() {
               }}
             >
               <RefreshCw className={`h-4 w-4 ${refreshing ? "animate-spin" : ""}`} />
-              Sync / Refresh
+              Sync
             </Button>
-            <Button
-              className="button-large"
-              onClick={() => {
-                setForm({
-                  name: currentUser?.full_name || "",
-                  skill: currentUser?.skill_category || "Plumber",
-                  city: currentUser?.current_location || "Jaipur",
-                  wage: currentUser?.daily_wage || 800,
-                });
-                setEditing(true);
-              }}
-            >
+            <Button className="button-large" onClick={openEditModal}>
               <UserRound />
               Edit profile
             </Button>
           </div>
         }
       />
+
+      {live && missingPhone && (
+        <div className="notice warm mb-6 flex-wrap">
+          <Phone />
+          <span className="flex-1">
+            <strong>Mobile / Contact number missing · मोबाइल नंबर जोड़ें:</strong>{" "}
+            Email ya Google se login karne ke baad apna 10-digit contact number add karein taaki
+            employers / workers aapko call ya WhatsApp kar sakein.
+          </span>
+          <Button size="sm" onClick={openEditModal}>
+            Add mobile number
+          </Button>
+        </div>
+      )}
+
       <div className="details-grid">
         <div className="stack">
           <section className="panel">
             <div className="panel-title">
               <h3>Personal information</h3>
-              <Pill tone="success">
+              <Pill tone={missingPhone ? "warm" : "success"}>
                 <ShieldCheck className="h-3 w-3" />
-                Verified
+                {missingPhone ? "Add mobile number" : "Verified"}
               </Pill>
             </div>
             {[
-              ["Full name", currentUser?.full_name || "—"],
-              ["Mobile number", currentUser?.phone_number ? `+91 ${currentUser.phone_number}` : "—"],
-              ["Role", role === "admin" ? "Admin demo" : role === "worker" ? "Worker / कारीगर" : "Employer / नियोक्ता"],
-              ["City / location", currentUser?.current_location || "—"],
-              ["Registration source", `${currentUser?.source || "voice"} · registration`],
+              ["Full name", currentUser?.full_name || "Not set"],
+              [
+                "Mobile / Contact",
+                currentUser?.phone_number ? `+91 ${currentUser.phone_number}` : "Not added yet",
+              ],
+              ["Email", currentUser?.email || "—"],
+              [
+                "Role",
+                role === "admin"
+                  ? "Admin"
+                  : role === "worker"
+                    ? "Worker / कारीगर"
+                    : "Employer / नियोक्ता",
+              ],
+              [
+                "City / location",
+                currentUser?.current_location && currentUser.current_location !== "—"
+                  ? currentUser.current_location
+                  : "Not set",
+              ],
+              ["About / Bio", currentUser?.bio || "Not added yet"],
+              ["Registration source", currentUser?.source || "web"],
             ].map(([label, value]) => (
               <div key={label} className="profile-fact">
                 <span className="muted">{label}</span>
-                <strong>{value}</strong>
+                <strong className={value === "Not added yet" || value === "Not set" ? "text-muted-foreground font-normal" : ""}>
+                  {value}
+                </strong>
               </div>
             ))}
             <div className="preference-row mt-4 pt-3 border-t">
               <div>
-                <strong>Active Mode: {role === "worker" ? "Worker (Find Work)" : "Employer (Hire Workers)"}</strong>
+                <strong>
+                  Active Mode:{" "}
+                  {role === "worker" ? "Worker (Find Work)" : role === "employer" ? "Employer (Hire Workers)" : "Admin"}
+                </strong>
                 <p>Switch between seeking jobs as a worker and posting jobs as an employer.</p>
               </div>
-              <Button
-                variant="outline"
-                size="sm"
-                onClick={() => switchRole(role === "worker" ? "employer" : "worker")}
-              >
-                Switch to {role === "worker" ? "Employer Mode" : "Worker Mode"}
-              </Button>
+              {role !== "admin" && (
+                <Button
+                  variant="outline"
+                  size="sm"
+                  onClick={() => switchRole(role === "worker" ? "employer" : "worker")}
+                >
+                  Switch to {role === "worker" ? "Employer" : "Worker"}
+                </Button>
+              )}
             </div>
           </section>
           {role === "worker" && (
@@ -600,20 +697,24 @@ export function Profile() {
               <h3>Work preferences · काम की पसंद</h3>
               <div className="profile-fact mt-3">
                 <span className="muted">Primary skill</span>
-                <strong>{currentUser?.skill_category}</strong>
+                <strong>{currentUser?.skill_category || "Not set"}</strong>
               </div>
               <div className="profile-fact">
                 <span className="muted">Daily wage expectation</span>
-                <strong>{rupees(currentUser?.daily_wage || 0)}/day</strong>
+                <strong>
+                  {currentUser?.daily_wage ? `${rupees(currentUser.daily_wage)}/day` : "Not set"}
+                </strong>
               </div>
               <div className="profile-fact">
                 <span className="muted">Experience</span>
-                <strong>{currentUser?.experience} years</strong>
+                <strong>
+                  {currentUser?.experience ? `${currentUser.experience} years` : "Not set"}
+                </strong>
               </div>
               <div className="preference-row">
                 <div>
                   <strong>Available for work</strong>
-                  <p>काम के लिए उपलब्ध · Visible to employers in the demo</p>
+                  <p>काम के लिए उपलब्ध · Visible to employers on E-Chowk</p>
                 </div>
                 <Switch
                   checked={currentUser?.is_available ?? false}
@@ -659,7 +760,7 @@ export function Profile() {
                   checked={prefs[p.key]}
                   onCheckedChange={(checked: boolean) => {
                     setPrefs((prev) => ({ ...prev, [p.key]: checked }));
-                    toast.success("Preference saved for this demo session");
+                    toast.success("Preference updated");
                   }}
                 />
               </div>
@@ -668,20 +769,87 @@ export function Profile() {
         </div>
         <aside className="stack">
           <section className="panel profile-summary">
-            <Avatar name={currentUser?.full_name || "Worker"} large />
-            <h2>{currentUser?.full_name}</h2>
-            <p>{role === "worker" ? currentUser?.skill_category : "Employer"} · Jaipur</p>
-            {currentUser?.rating ? <Rating value={currentUser.rating} /> : <span className="muted small">No ratings yet</span>}
+            <div className="relative inline-block">
+              <Avatar
+                name={currentUser?.full_name || "U"}
+                src={currentUser?.avatar_url}
+                large
+              />
+              {live && (
+                <button
+                  type="button"
+                  aria-label="Upload profile photo"
+                  onClick={() => fileInputRef.current?.click()}
+                  disabled={uploadingPhoto}
+                  className="absolute -bottom-1 -right-1 h-8 w-8 rounded-full bg-primary text-primary-foreground flex items-center justify-center shadow-md hover:opacity-90 cursor-pointer border-2 border-background"
+                >
+                  <Camera className="h-4 w-4" />
+                </button>
+              )}
+              <input
+                ref={fileInputRef}
+                type="file"
+                accept="image/jpeg,image/png,image/webp"
+                className="hidden"
+                onChange={(e) => void handlePhotoFile(e.target.files?.[0], true)}
+              />
+            </div>
+            <h2>{currentUser?.full_name || "Your profile"}</h2>
+            <p>
+              {role === "worker"
+                ? currentUser?.skill_category && currentUser.skill_category !== "—"
+                  ? currentUser.skill_category
+                  : "Worker"
+                : role === "employer"
+                  ? "Employer"
+                  : "Admin"}
+              {currentUser?.current_location && currentUser.current_location !== "—"
+                ? ` · ${currentUser.current_location}`
+                : ""}
+            </p>
+            {currentUser?.rating ? (
+              <Rating value={currentUser.rating} />
+            ) : (
+              <span className="muted small">No ratings yet</span>
+            )}
+            {live && (
+              <div className="flex items-center justify-center gap-2 mt-3">
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  disabled={uploadingPhoto}
+                  onClick={() => fileInputRef.current?.click()}
+                >
+                  <Camera className="h-3.5 w-3.5" />
+                  {uploadingPhoto ? "Uploading..." : currentUser?.avatar_url ? "Change photo" : "Upload photo"}
+                </Button>
+                {currentUser?.avatar_url && (
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    aria-label="Remove profile photo"
+                    onClick={() => void updateProfile({ avatar_url: "" })}
+                  >
+                    <Trash2 className="h-3.5 w-3.5 text-destructive" />
+                  </Button>
+                )}
+              </div>
+            )}
             <hr className="rule" />
             <div className="between small mb-2">
               <strong>Profile completeness</strong>
-              <span>80%</span>
+              <span>{completeness}%</span>
             </div>
             <div className="progress-track">
-              <div className="progress-fill" />
+              <div className="progress-fill" style={{ width: `${completeness}%` }} />
             </div>
-            <p>Add secondary skills and a profile photo in the mobile app.</p>
-            <Pill tone="neutral">Profile photo upload · Coming soon</Pill>
+            <p className="mt-2">
+              {completeness === 100
+                ? "Your profile is complete and ready!"
+                : "Add your photo, mobile number, and work details to stand out."}
+            </p>
           </section>
           <section className="panel">
             <IconBox tone="green">
@@ -696,34 +864,44 @@ export function Profile() {
             </Link>
           </section>
           <DemoNote>
-            One identity across channels. Real phone verification and permissions are handled by the
-            existing backend.
+            One identity across web and mobile app. Changes save directly to AWS RDS PostgreSQL.
           </DemoNote>
         </aside>
       </div>
       <Dialog open={editing} onOpenChange={setEditing}>
-        <DialogContent>
-          <DialogTitle>Edit your demo profile</DialogTitle>
+        <DialogContent className="max-h-[90vh] overflow-y-auto">
+          <DialogTitle>Edit your profile · प्रोफाइल एडिट करें</DialogTitle>
           <DialogDescription>
-            Review your details before saving your profile.
+            Update your name, contact number, photo, location, and work details.
           </DialogDescription>
           <form
             className="stack"
             onSubmit={(e) => {
               e.preventDefault();
               if (savingProfile) return;
+              const digits = form.phone.replace(/\D/g, "");
+              if (digits && digits.length < 10) {
+                toast.error("Please enter a valid 10-digit mobile number");
+                return;
+              }
               setSavingProfile(true);
               void (async () => {
                 try {
-                  const payload: Partial<User> = {
-                    full_name: form.name,
-                    current_location: form.city,
+                  const payload: Record<string, unknown> = {
+                    full_name: form.name.trim(),
+                    current_location: form.city.trim(),
+                    phone_number: digits ? digits.slice(-10) : "",
+                    bio: form.bio.trim(),
+                    avatar_url: form.avatar_url,
                   };
                   if (role === "worker") {
                     payload.skill_category = form.skill;
-                    payload.daily_wage = form.wage;
+                    if (form.wage.trim() !== "") payload.daily_wage = Number(form.wage);
+                    if (form.experience.trim() !== "") {
+                      payload.experience_years = Number(form.experience);
+                    }
                   }
-                  const saved = await updateProfile(payload);
+                  const saved = await updateProfile(payload as Partial<User>);
                   if (saved) setEditing(false);
                 } finally {
                   setSavingProfile(false);
@@ -731,26 +909,72 @@ export function Profile() {
               })();
             }}
           >
+            {/* Photo preview & picker */}
+            <div className="flex items-center gap-4 p-3 rounded-xl border bg-muted/30">
+              <Avatar name={form.name || "U"} src={form.avatar_url} large />
+              <div className="flex-1 space-y-2">
+                <div className="text-xs font-semibold">Profile photo · प्रोफाइल फोटो</div>
+                <div className="flex flex-wrap gap-2">
+                  <label className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium rounded-md border bg-background hover:bg-muted cursor-pointer">
+                    <Camera className="h-3.5 w-3.5" />
+                    Choose image
+                    <input
+                      type="file"
+                      accept="image/jpeg,image/png,image/webp"
+                      className="hidden"
+                      onChange={(e) => void handlePhotoFile(e.target.files?.[0], false)}
+                    />
+                  </label>
+                  {form.avatar_url && (
+                    <Button
+                      type="button"
+                      variant="ghost"
+                      size="sm"
+                      onClick={() => setForm((prev) => ({ ...prev, avatar_url: "" }))}
+                    >
+                      Remove
+                    </Button>
+                  )}
+                </div>
+              </div>
+            </div>
+
             <label className="form-field">
-              <span>Full name</span>
+              <span>Full name · पूरा नाम</span>
               <input
                 required
                 value={form.name}
+                placeholder="e.g. Ramesh Kumar"
                 onChange={(e) => setForm((prev) => ({ ...prev, name: e.target.value }))}
               />
             </label>
+
             <label className="form-field">
-              <span>Location</span>
+              <span>Mobile / Contact number · मोबाइल नंबर (+91)</span>
+              <input
+                type="tel"
+                inputMode="numeric"
+                maxLength={14}
+                placeholder="e.g. 9876543210"
+                value={form.phone}
+                onChange={(e) => setForm((prev) => ({ ...prev, phone: e.target.value }))}
+              />
+            </label>
+
+            <label className="form-field">
+              <span>City / Area · शहर / इलाका</span>
               <input
                 required
                 value={form.city}
+                placeholder="e.g. Mansarovar, Jaipur"
                 onChange={(e) => setForm((prev) => ({ ...prev, city: e.target.value }))}
               />
             </label>
+
             {role === "worker" && (
               <div className="grid-2">
                 <label className="form-field">
-                  <span>Primary skill</span>
+                  <span>Primary skill · मुख्य काम</span>
                   <select
                     value={form.skill}
                     onChange={(e) => setForm((prev) => ({ ...prev, skill: e.target.value }))}
@@ -761,24 +985,51 @@ export function Profile() {
                   </select>
                 </label>
                 <label className="form-field">
-                  <span>Wage expectation · ₹/day</span>
+                  <span>Wage · ₹/day</span>
                   <input
                     type="number"
                     min={100}
-                    required
+                    placeholder="e.g. 800"
                     value={form.wage}
-                    onChange={(e) => setForm((prev) => ({ ...prev, wage: Number(e.target.value) }))}
+                    onChange={(e) => setForm((prev) => ({ ...prev, wage: e.target.value }))}
+                  />
+                </label>
+                <label className="form-field">
+                  <span>Experience (years)</span>
+                  <input
+                    type="number"
+                    min={0}
+                    max={60}
+                    placeholder="e.g. 5"
+                    value={form.experience}
+                    onChange={(e) => setForm((prev) => ({ ...prev, experience: e.target.value }))}
                   />
                 </label>
               </div>
             )}
+
+            <label className="form-field">
+              <span>About / Bio · अपने बारे में</span>
+              <textarea
+                rows={3}
+                maxLength={500}
+                placeholder={
+                  role === "worker"
+                    ? "Apne kaam aur experience ke baare mein 1-2 line likhein..."
+                    : "Apne business ya kaam ki zaroorat ke baare mein likhein..."
+                }
+                value={form.bio}
+                onChange={(e) => setForm((prev) => ({ ...prev, bio: e.target.value }))}
+              />
+            </label>
+
             <DialogFooter>
               <Button type="button" variant="outline" onClick={() => setEditing(false)}>
                 Cancel
               </Button>
-              <Button type="submit" disabled={savingProfile}>
+              <Button type="submit" disabled={savingProfile || uploadingPhoto}>
                 <Save />
-                Confirm & save
+                {savingProfile ? "Saving..." : "Confirm & save"}
               </Button>
             </DialogFooter>
           </form>

@@ -34,6 +34,15 @@ export class User {
   @Column({ type: 'varchar', length: 200, nullable: true })
   current_location: string;
 
+  @Column({ type: 'text', nullable: true })
+  avatar_url: string | null;
+
+  @Column({ type: 'text', nullable: true })
+  bio: string | null;
+
+  @Column({ type: 'int', default: 0, nullable: true })
+  experience_years: number | null;
+
   @Column({ type: 'varchar', length: 20, nullable: true })
   registration_source: string;
 

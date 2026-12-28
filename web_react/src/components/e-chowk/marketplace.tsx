@@ -254,7 +254,11 @@ export function WorkerDashboard() {
         <aside className="dashboard-aside stack">
           <section className="panel">
             <div className="flex-row">
-              <Avatar name={currentUser?.full_name || "U"} large />
+              <Avatar
+                name={currentUser?.full_name || "U"}
+                src={currentUser?.avatar_url}
+                large
+              />
               <div>
                 <h3>{currentUser?.full_name || "Your profile"}</h3>
                 <p className="small muted mt-1">

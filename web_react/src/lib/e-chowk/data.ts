@@ -5,6 +5,9 @@ export interface User {
   role: Role;
   full_name: string;
   phone_number: string;
+  email?: string;
+  avatar_url?: string;
+  bio?: string;
   skill_category: string;
   current_location: string;
   daily_wage: number;
