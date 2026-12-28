@@ -293,7 +293,7 @@ export function AppShell({
   area?: "worker" | "employer" | "admin";
 }) {
   const { role, setRole, currentUser, notifications, live } = useDemo();
-  const activeRole = area || role;
+  const activeRole: Role = live ? role : area || role;
   const nav =
     activeRole === "admin" ? adminNav : activeRole === "employer" ? employerNav : workerNav;
   const count = notifications.filter((n) => !n.read).length;
@@ -301,7 +301,7 @@ export function AppShell({
   const [selectedRole, setSelectedRole] = useState<Role>(activeRole);
   const locationLabel = (currentUser?.current_location && currentUser.current_location !== "—")
     ? currentUser.current_location
-    : "Jaipur, Rajasthan";
+    : "";
 
   return (
     <div className="app-layout">
@@ -368,15 +368,16 @@ export function AppShell({
               name={
                 activeRole === "admin" ? "Platform Admin" : currentUser?.full_name || "Account"
               }
+              src={currentUser?.avatar_url}
             />
             <span>
               <strong>{activeRole === "admin" ? "Platform Admin" : currentUser?.full_name || "My Account"}</strong>
               <small>
                 {activeRole === "worker"
-                  ? `${currentUser?.skill_category && currentUser.skill_category !== "—" ? currentUser.skill_category : "Worker"} · ${locationLabel}`
+                  ? `${currentUser?.skill_category && currentUser.skill_category !== "—" ? currentUser.skill_category : "Worker"}${locationLabel ? ` · ${locationLabel}` : ""}`
                   : activeRole === "employer"
-                    ? `Employer · ${locationLabel}`
-                    : "System demo"}
+                    ? `Employer${locationLabel ? ` · ${locationLabel}` : ""}`
+                    : "Admin Console"}
               </small>
             </span>
             <Link to="/profile" aria-label="Open profile">
@@ -386,11 +387,6 @@ export function AppShell({
         </div>
       </aside>
       <div className="app-main">
-        {!live && (
-          <div className="demo-banner">
-            E-CHOWK DEMO MODE · Viewing sample records. Sign in with your phone to use live AI matching and jobs.
-          </div>
-        )}
         <header className="app-header">
           <span className="app-header-title">
             <BriefcaseBusiness className="h-4 w-4" />
@@ -405,10 +401,12 @@ export function AppShell({
             <Brand compact />
           </div>
           <div className="app-header-actions">
-            <span className="header-location">
-              <MapPin />
-              {locationLabel}
-            </span>
+            {locationLabel && (
+              <span className="header-location">
+                <MapPin />
+                {locationLabel}
+              </span>
+            )}
             {!live && (
               <select
                 aria-label="Mobile demo role"
@@ -485,17 +483,34 @@ export function SiteHeader() {
         <Brand />
         <nav className="site-nav">
           {live ? (
-            <>
-              <Link to={role === "employer" ? "/employer" : "/worker"}>
-                {role === "employer" ? "Employer Chowk" : "My Chowk"}
-              </Link>
-              <Link to="/find-work">Find Work</Link>
-              <Link to="/find-workers">Hire Workers</Link>
-              <Link to="/voice">
-                Voice AI <Pill tone="success">बोलकर काम</Pill>
-              </Link>
-              <Link to="/profile">My Profile · प्रोफाइल</Link>
-            </>
+            role === "admin" ? (
+              <>
+                <Link to="/admin">Admin Console</Link>
+                <Link to="/admin/users">Users</Link>
+                <Link to="/admin/jobs">Jobs</Link>
+                <Link to="/profile">Profile</Link>
+              </>
+            ) : role === "employer" ? (
+              <>
+                <Link to="/employer">Employer Chowk</Link>
+                <Link to="/find-workers">Find Workers</Link>
+                <Link to="/create-job">Post a Job</Link>
+                <Link to="/voice">
+                  Voice AI <Pill tone="success">बोलकर काम</Pill>
+                </Link>
+                <Link to="/profile">Profile</Link>
+              </>
+            ) : (
+              <>
+                <Link to="/worker">My Chowk</Link>
+                <Link to="/find-work">Find Work</Link>
+                <Link to="/history">Digital Khata</Link>
+                <Link to="/voice">
+                  Voice AI <Pill tone="success">बोलकर काम</Pill>
+                </Link>
+                <Link to="/profile">Profile</Link>
+              </>
+            )
           ) : (
             <>
               <Link to="/find-work" onClick={() => setRole("worker")}>

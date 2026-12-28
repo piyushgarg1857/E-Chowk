@@ -66,6 +66,7 @@ function useDemoState() {
   const loggedIn = !!session;
   const live = !!session?.user?.role;
   const liveRole = (session?.user?.role ?? null) as Role | null;
+  const effectiveRole: Role = live && liveRole ? liveRole : workspaceRole;
   async function refresh() {
     const current = getSession();
     if (!current?.user?.role) return;
@@ -385,7 +386,7 @@ function useDemoState() {
     toast.success(`Job ${status.replace("_", " ")} · demo updated`);
   }
   return {
-    role: live && liveRole ? liveRole : workspaceRole,
+    role: effectiveRole,
     setRole,
     live,
     session,

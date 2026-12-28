@@ -1,4 +1,4 @@
-import { useState, type FormEvent } from "react";
+import { useEffect, useState, type FormEvent } from "react";
 import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
 import {
   ArrowRight,
@@ -53,6 +53,19 @@ function Home() {
   const [loginChannel, setLoginChannel] = useState<"sms" | "whatsapp" | "email">("email");
   const [busy, setBusy] = useState(false);
   const [loginError, setLoginError] = useState("");
+
+  useEffect(() => {
+    if (!live || !currentUser?.role) return;
+    if (currentUser.role === "admin") {
+      void navigate({ to: "/admin" });
+      return;
+    }
+    if (!isProfileComplete(currentUser as unknown as Session["user"])) {
+      void navigate({ to: "/onboarding" });
+      return;
+    }
+    void navigate({ to: currentUser.role === "employer" ? "/employer" : "/worker" });
+  }, [live, currentUser?.role, currentUser?.id, navigate]);
 
   const handlePhoneSubmit = async (e: FormEvent) => {
     e.preventDefault();
@@ -189,33 +202,38 @@ function Home() {
               </p>
 
               {live ? (
-                <div className="p-4 rounded-2xl bg-card/95 border shadow-sm my-4 backdrop-blur">
-                  <div className="flex flex-wrap items-center justify-between gap-3">
+                <div className="p-4 rounded-2xl bg-card/95 border shadow-sm my-4 backdrop-blur max-w-md w-full">
+                  <div className="flex flex-col gap-3">
                     <div className="flex items-center gap-3">
-                      <div className="h-10 w-10 rounded-full bg-primary/10 text-primary flex items-center justify-center font-bold text-sm">
-                        {currentUser?.full_name ? currentUser.full_name.slice(0, 2) : "EC"}
-                      </div>
-                      <div>
-                        <div className="font-semibold text-sm flex items-center gap-2">
-                          <span>नमस्ते, {currentUser?.full_name || "उपयोगकर्ता"}!</span>
-                          <span className="pill tone-success text-[11px] py-0 px-2">सक्रिय लॉगिन</span>
+                      {currentUser?.avatar_url ? (
+                        <img
+                          src={currentUser.avatar_url}
+                          alt={currentUser.full_name || "User"}
+                          className="h-10 w-10 rounded-full object-cover shrink-0 border"
+                        />
+                      ) : (
+                        <div className="h-10 w-10 rounded-full bg-primary/10 text-primary flex items-center justify-center font-bold text-sm shrink-0">
+                          {currentUser?.full_name ? currentUser.full_name.slice(0, 2).toUpperCase() : "EC"}
+                        </div>
+                      )}
+                      <div className="min-w-0 flex-1">
+                        <div className="font-semibold text-sm truncate">
+                          नमस्ते, {currentUser?.full_name || "उपयोगकर्ता"}!
                         </div>
                         <div className="text-xs text-muted-foreground">
-                          {currentUser?.role === "employer" ? "🏢 Employer (नियोक्ता)" : "🛠️ Worker (कारीगर)"}
+                          {role === "admin"
+                            ? "Admin Console"
+                            : role === "employer"
+                              ? "Employer · नियोक्ता"
+                              : "Worker · कारीगर"}
                           {currentUser?.phone_number ? ` · +91 ${currentUser.phone_number}` : ""}
                         </div>
                       </div>
                     </div>
-                    <div className="flex flex-wrap items-center gap-2">
-                      <Button asChild size="sm">
-                        <Link to={role === "employer" ? "/employer" : "/worker"}>
-                          Workspace <ArrowRight className="h-3.5 w-3.5 ml-1" />
-                        </Link>
-                      </Button>
-                      <Button asChild variant="outline" size="sm">
-                        <Link to="/voice">
-                          <Mic className="h-3.5 w-3.5 mr-1" />
-                          Voice AI
+                    <div className="grid grid-cols-2 gap-2">
+                      <Button asChild size="sm" className="col-span-2">
+                        <Link to={role === "admin" ? "/admin" : role === "employer" ? "/employer" : "/worker"}>
+                          Open my dashboard <ArrowRight className="h-3.5 w-3.5 ml-1" />
                         </Link>
                       </Button>
                       <Button asChild variant="outline" size="sm">
@@ -225,7 +243,7 @@ function Home() {
                         </Link>
                       </Button>
                       <Button
-                        variant="ghost"
+                        variant="outline"
                         size="sm"
                         className="text-xs text-muted-foreground hover:text-destructive"
                         onClick={() => {
