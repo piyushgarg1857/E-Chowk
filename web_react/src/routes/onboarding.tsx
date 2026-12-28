@@ -175,6 +175,10 @@ function OnboardingPage() {
   useEffect(() => {
     if (!session && typeof window !== "undefined") {
       void navigate({ to: "/login" });
+      return;
+    }
+    if (session?.user?.role === "admin") {
+      void navigate({ to: "/admin" });
     }
   }, [session, navigate]);
 

@@ -92,20 +92,45 @@ export class AuthService {
   }
 
   async verifyFirebaseLogin(dto: FirebaseLoginDto) {
-    const formattedPhone = this.normalizePhone(dto.phone);
-    if (!formattedPhone) throw new BadRequestException('Valid phone number is required');
+    if (!dto.idToken) {
+      throw new UnauthorizedException('Firebase ID token is required');
+    }
+    const apiKey = process.env.FIREBASE_WEB_API_KEY?.trim();
+    if (!apiKey) {
+      throw new BadRequestException('Firebase backend verification is not configured');
+    }
 
-    let user = await this.userRepository.findOne({ where: { phone_number: formattedPhone } });
+    const res = await fetch(
+      `https://identitytoolkit.googleapis.com/v1/accounts:lookup?key=${encodeURIComponent(apiKey)}`,
+      {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ idToken: dto.idToken }),
+      },
+    );
+    const payload: any = await res.json().catch(() => null);
+    const fbUser = payload?.users?.[0];
+    if (!res.ok || !fbUser?.phoneNumber) {
+      throw new UnauthorizedException('Invalid or expired Firebase phone token');
+    }
+
+    const verifiedPhone = this.normalizePhone(String(fbUser.phoneNumber));
+    const formattedPhone = this.normalizePhone(dto.phone);
+    if (!verifiedPhone || verifiedPhone !== formattedPhone) {
+      throw new UnauthorizedException('Verified phone number does not match request');
+    }
+
+    let user = await this.userRepository.findOne({ where: { phone_number: verifiedPhone } });
     if (!user) {
       user = this.userRepository.create({
-        phone_number: formattedPhone,
+        phone_number: verifiedPhone,
         full_name: dto.fullName || 'E-Chowk User',
-        role: dto.role || 'worker',
+        role: dto.role === 'employer' ? 'employer' : 'worker',
         registration_source: 'firebase_sms',
         is_available: true,
       });
     } else {
-      if (dto.role) user.role = dto.role;
+      if (dto.role && user.role !== 'admin') user.role = dto.role === 'employer' ? 'employer' : 'worker';
       if (dto.fullName && (!user.full_name || user.full_name === 'E-Chowk User')) {
         user.full_name = dto.fullName;
       }
@@ -263,6 +288,9 @@ export class AuthService {
   async setRole(id: string, role: 'worker' | 'employer') {
     const user = await this.userRepository.findOne({ where: { id } });
     if (!user) throw new UnauthorizedException('User not found');
+    if (user.role === 'admin') {
+      throw new BadRequestException('Admin role cannot be changed from this endpoint');
+    }
     user.role = role;
     const saved = await this.userRepository.save(user);
     return {
