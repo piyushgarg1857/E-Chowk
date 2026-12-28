@@ -61,12 +61,19 @@ export function VoiceExperience() {
   const [isMuted, setIsMuted] = useState(false);
   const [speakerOn, setSpeakerOn] = useState(true);
   const [lastAiReply, setLastAiReply] = useState("");
+  const [micPermission, setMicPermission] = useState<"unknown" | "granted" | "denied">("unknown");
   const callStateRef = useRef(callState);
   const isMutedRef = useRef(isMuted);
   const speakerOnRef = useRef(speakerOn);
+  const isSpeakingRef = useRef(false);
+  const isProcessingRef = useRef(false);
   const ringTimerRef = useRef<number | null>(null);
+  const micResumeTimerRef = useRef<number | null>(null);
+  const speakFallbackTimerRef = useRef<number | null>(null);
   const audioCtxRef = useRef<AudioContext | null>(null);
   const finalTranscriptRef = useRef("");
+  const handleSendRef = useRef<(text: string) => Promise<void>>(async () => {});
+  const startMicSafeRef = useRef<() => void>(() => {});
 
   useEffect(() => {
     callStateRef.current = callState;
@@ -77,6 +84,41 @@ export function VoiceExperience() {
   useEffect(() => {
     speakerOnRef.current = speakerOn;
   }, [speakerOn]);
+  useEffect(() => {
+    isSpeakingRef.current = isSpeaking;
+  }, [isSpeaking]);
+  useEffect(() => {
+    isProcessingRef.current = isProcessing;
+  }, [isProcessing]);
+
+  const buildPersonalizedGreeting = () => {
+    if (!live || !currentUser) {
+      return "Namaste! E-Chowk helpline mein aapka swagat hai. Apna naam, kaam aur shahar batayein, main aapka registration karne mein madad karunga.";
+    }
+    const firstName = currentUser.full_name?.trim().split(/\s+/)[0] || "";
+    const namePart = firstName ? ` ${firstName}` : "";
+    const hasSkill = Boolean(currentUser.skill_category && currentUser.skill_category !== "—");
+    const hasLocation = Boolean(currentUser.current_location && currentUser.current_location !== "—");
+
+    if (role === "worker") {
+      if (hasSkill && hasLocation) {
+        return `Namaste${namePart}! E-Chowk mein aapka swagat hai. Aapki ${currentUser.skill_category} profile (${currentUser.current_location}) active hai. Bataiye, aaj aapko kaam dhoondhna hai ya profile mein kuch update karna hai?`;
+      }
+      if (hasSkill) {
+        return `Namaste${namePart}! Aapki ${currentUser.skill_category} profile active hai. Bataiye, aap kis shahar mein kaam dhoondh rahe hain?`;
+      }
+      return `Namaste${namePart}! Aapka worker account ready hai. Chaliye profile poori karte hain — aapka main kaam aur shahar batayein.`;
+    }
+
+    if (role === "employer") {
+      if (hasLocation) {
+        return `Namaste${namePart}! E-Chowk mein aapka swagat hai. ${currentUser.current_location} mein aapko kaunse kaamgar ki zaroorat hai? Bataiye, main abhi madad karta hoon.`;
+      }
+      return `Namaste${namePart}! Aapka employer account ready hai. Bataiye, aapko kis shahar mein aur kaunse kaamgar ki zaroorat hai?`;
+    }
+
+    return `Namaste${namePart}! E-Chowk Live Voice AI mein aapka swagat hai. Bataiye, main aapki kaise madad karoon?`;
+  };
 
   useEffect(() => {
     if (callState !== "connected") return;
@@ -128,30 +170,81 @@ export function VoiceExperience() {
     }
   };
 
+  const clearMicTimers = () => {
+    if (micResumeTimerRef.current) {
+      window.clearTimeout(micResumeTimerRef.current);
+      micResumeTimerRef.current = null;
+    }
+    if (speakFallbackTimerRef.current) {
+      window.clearTimeout(speakFallbackTimerRef.current);
+      speakFallbackTimerRef.current = null;
+    }
+  };
+
   const startMicSafe = () => {
-    if (isMutedRef.current || !recognitionRef.current) return;
+    if (
+      callStateRef.current !== "connected" ||
+      isMutedRef.current ||
+      isSpeakingRef.current ||
+      isProcessingRef.current ||
+      !recognitionRef.current
+    ) {
+      return;
+    }
     try {
       finalTranscriptRef.current = "";
       recognitionRef.current.start();
     } catch {
-      // already started
+      // already started — ignore InvalidStateError
+    }
+  };
+  startMicSafeRef.current = startMicSafe;
+
+  const scheduleMicResume = (delayMs = 350) => {
+    if (micResumeTimerRef.current) window.clearTimeout(micResumeTimerRef.current);
+    micResumeTimerRef.current = window.setTimeout(() => {
+      micResumeTimerRef.current = null;
+      startMicSafeRef.current();
+    }, delayMs);
+  };
+
+  const requestMicPermission = async (): Promise<boolean> => {
+    if (typeof navigator === "undefined" || !navigator.mediaDevices?.getUserMedia) {
+      return true; // fallback to SpeechRecognition directly
+    }
+    try {
+      const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+      stream.getTracks().forEach((t) => t.stop());
+      setMicPermission("granted");
+      return true;
+    } catch {
+      setMicPermission("denied");
+      toast.error(
+        "Microphone permission blocked · कृपया ब्राउज़र/फ़ोन सेटिंग्स में माइक की अनुमति दें।",
+      );
+      return false;
     }
   };
 
   const startAiCall = () => {
     stopSpeaking();
     stopRingtone();
+    clearMicTimers();
     setCallSeconds(0);
     setIsMuted(false);
     setTranscript("");
     setCallState("ringing");
     playGentleRing();
+
+    // Request mic permission directly inside user click gesture so Chrome allows it
+    void requestMicPermission();
+    // Sync latest user profile before greeting (best-effort)
+    if (live) void refresh();
+
     ringTimerRef.current = window.setTimeout(() => {
       stopRingtone();
       setCallState("connected");
-      const greeting = live
-        ? `Namaste ${currentUser?.full_name ? currentUser.full_name.split(" ")[0] : ""}! E-Chowk mein aapka swagat hai. Bataiye, kya aap kaam dhoondh rahe hain ya kaamgar rakhna chahte hain?`
-        : "Namaste! E-Chowk helpline mein aapka swagat hai. Apna naam, kaam aur shahar batayein, main aapka registration karne mein madad karunga.";
+      const greeting = buildPersonalizedGreeting();
       setLastAiReply(greeting);
       setHistory((prev) => [
         ...prev,
@@ -163,12 +256,13 @@ export function VoiceExperience() {
         },
       ]);
       speak(greeting, true);
-    }, 1800);
+    }, 1500);
   };
 
   const endAiCall = () => {
     stopRingtone();
     stopSpeaking();
+    clearMicTimers();
     if (recognitionRef.current) {
       try {
         recognitionRef.current.stop();
@@ -225,7 +319,25 @@ export function VoiceExperience() {
       // eslint-disable-next-line @typescript-eslint/no-explicit-any
       recognition.onerror = (event: any) => {
         setIsListening(false);
-        if (event.error !== "no-speech" && event.error !== "aborted") {
+        if (event.error === "not-allowed" || event.error === "service-not-allowed") {
+          setMicPermission("denied");
+          toast.error(
+            "Microphone access denied · कृपया ब्राउज़र में माइक की अनुमति (Allow) चालू करें।",
+          );
+          return;
+        }
+        if (event.error === "no-speech") {
+          if (
+            callStateRef.current === "connected" &&
+            !isMutedRef.current &&
+            !isSpeakingRef.current &&
+            !isProcessingRef.current
+          ) {
+            scheduleMicResume(450);
+          }
+          return;
+        }
+        if (event.error !== "aborted") {
           toast.error(`Microphone notice (${event.error}) · माइक में दिक्कत आई, नीचे लिख भी सकते हैं।`);
         }
       };
@@ -233,9 +345,16 @@ export function VoiceExperience() {
       recognition.onend = () => {
         setIsListening(false);
         const spoken = finalTranscriptRef.current.trim();
+        finalTranscriptRef.current = "";
         if (callStateRef.current === "connected" && spoken) {
-          finalTranscriptRef.current = "";
-          void handleSend(spoken);
+          void handleSendRef.current(spoken);
+        } else if (
+          callStateRef.current === "connected" &&
+          !isMutedRef.current &&
+          !isSpeakingRef.current &&
+          !isProcessingRef.current
+        ) {
+          scheduleMicResume(450);
         }
       };
 
@@ -246,6 +365,7 @@ export function VoiceExperience() {
 
     return () => {
       stopRingtone();
+      clearMicTimers();
       if (recognitionRef.current) {
         try {
           recognitionRef.current.abort();
@@ -261,13 +381,17 @@ export function VoiceExperience() {
   }, []);
 
   const speak = (text: string, resumeMicAfter = false) => {
+    if (speakFallbackTimerRef.current) {
+      window.clearTimeout(speakFallbackTimerRef.current);
+      speakFallbackTimerRef.current = null;
+    }
     if (
       !speakerOnRef.current ||
       typeof window === "undefined" ||
       !("speechSynthesis" in window)
     ) {
       if (resumeMicAfter && callStateRef.current === "connected") {
-        window.setTimeout(startMicSafe, 250);
+        scheduleMicResume(250);
       }
       return;
     }
@@ -283,20 +407,37 @@ export function VoiceExperience() {
         v.name.toLowerCase().includes("india"),
     );
     if (hindiVoice) utterance.voice = hindiVoice;
-    utterance.onstart = () => setIsSpeaking(true);
-    utterance.onend = () => {
+
+    const finishSpeaking = () => {
+      if (speakFallbackTimerRef.current) {
+        window.clearTimeout(speakFallbackTimerRef.current);
+        speakFallbackTimerRef.current = null;
+      }
+      isSpeakingRef.current = false;
       setIsSpeaking(false);
       if (resumeMicAfter && callStateRef.current === "connected" && !isMutedRef.current) {
-        window.setTimeout(startMicSafe, 300);
+        scheduleMicResume(300);
       }
     };
-    utterance.onerror = () => {
-      setIsSpeaking(false);
-      if (resumeMicAfter && callStateRef.current === "connected" && !isMutedRef.current) {
-        window.setTimeout(startMicSafe, 300);
-      }
+
+    utterance.onstart = () => {
+      isSpeakingRef.current = true;
+      setIsSpeaking(true);
     };
-    window.speechSynthesis.speak(utterance);
+    utterance.onend = finishSpeaking;
+    utterance.onerror = finishSpeaking;
+
+    // Chrome bug safety fallback: guarantee mic resumes even if onend never fires
+    if (resumeMicAfter) {
+      const approxMs = Math.min(18000, Math.max(4500, clean.length * 85));
+      speakFallbackTimerRef.current = window.setTimeout(finishSpeaking, approxMs);
+    }
+
+    try {
+      window.speechSynthesis.speak(utterance);
+    } catch {
+      finishSpeaking();
+    }
   };
 
   const stopSpeaking = () => {
@@ -331,6 +472,7 @@ export function VoiceExperience() {
     setHistory((prev) => [...prev, userMsg]);
     setTranscript("");
     setTypedInput("");
+    isProcessingRef.current = true;
     setIsProcessing(true);
 
     try {
@@ -358,9 +500,11 @@ export function VoiceExperience() {
     } catch {
       toast.error("AI Assistant request failed · कृपया दोबारा कोशिश करें।");
     } finally {
+      isProcessingRef.current = false;
       setIsProcessing(false);
     }
   };
+  handleSendRef.current = handleSend;
 
   const toggleListen = () => {
     if (isListening) {
@@ -482,6 +626,23 @@ export function VoiceExperience() {
               </div>
             </div>
 
+            {micPermission === "denied" && (
+              <div className="rounded-xl bg-amber-500/15 border border-amber-500/40 p-2.5 text-xs text-amber-200 flex items-center justify-between gap-2 text-left">
+                <span>माइक की अनुमति बंद है। ब्राउज़र में Allow करें या नीचे लिखें।</span>
+                <button
+                  type="button"
+                  onClick={() => {
+                    void requestMicPermission().then((ok) => {
+                      if (ok) startMicSafe();
+                    });
+                  }}
+                  className="underline font-semibold shrink-0 cursor-pointer"
+                >
+                  Retry
+                </button>
+              </div>
+            )}
+
             {(transcript || lastAiReply) && (
               <div className="rounded-xl bg-slate-900/90 border border-slate-800 p-3 text-left text-xs space-y-1.5 max-h-28 overflow-y-auto">
                 {transcript ? (
@@ -503,14 +664,18 @@ export function VoiceExperience() {
                 onClick={() => {
                   const next = !isMuted;
                   setIsMuted(next);
+                  isMutedRef.current = next;
                   if (next && recognitionRef.current) {
+                    clearMicTimers();
                     try {
                       recognitionRef.current.stop();
                     } catch {
                       // ignore
                     }
                   } else if (!next && callState === "connected" && !isSpeaking) {
-                    startMicSafe();
+                    void requestMicPermission().then((ok) => {
+                      if (ok) startMicSafe();
+                    });
                   }
                 }}
                 className={`h-14 w-14 rounded-full flex items-center justify-center transition-colors cursor-pointer ${
