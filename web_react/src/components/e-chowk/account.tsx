@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { Link, useNavigate } from "@tanstack/react-router";
 import {
   Phone,
@@ -34,7 +34,7 @@ import {
 } from "@/components/ui/dialog";
 import { useDemo } from "@/lib/e-chowk/store";
 import { api, ApiError, isProfileComplete, setSession, type Session } from "@/lib/e-chowk/api";
-import { skills, payments, ratings, rupees, dateLabel, type Role, type User } from "@/lib/e-chowk/data";
+import { skills, rupees, dateLabel, type Role, type User } from "@/lib/e-chowk/data";
 import {
   Brand,
   AppShell,
@@ -879,171 +879,332 @@ export function Notifications() {
     </AppShell>
   );
 }
+interface LivePaymentRow {
+  id: string;
+  job_id?: string;
+  amount: number;
+  status: string;
+  provider?: string;
+  created_at?: string;
+}
+
+interface LiveRatingRow {
+  id: string;
+  job_id?: string;
+  score: number;
+  comment?: string;
+  created_at?: string;
+}
+
 export function HistoryPage() {
-  const { jobs, live } = useDemo();
+  const { jobs, live, currentUser, role } = useDemo();
   const [filter, setFilter] = useState("all");
+  const [paymentList, setPaymentList] = useState<LivePaymentRow[]>([]);
+  const [ratingList, setRatingList] = useState<LiveRatingRow[]>([]);
+  const [loading, setLoading] = useState(false);
+
+  useEffect(() => {
+    if (!live || !currentUser?.id) {
+      setPaymentList([]);
+      setRatingList([]);
+      return;
+    }
+    let active = true;
+    setLoading(true);
+    Promise.allSettled([
+      api.payments(),
+      api.ratingsForUser(currentUser.id),
+    ])
+      .then(([pRes, rRes]) => {
+        if (!active) return;
+        if (pRes.status === "fulfilled") {
+          setPaymentList(
+            pRes.value.map((p) => ({
+              id: String(p["id"] ?? ""),
+              job_id: p["job_id"] ? String(p["job_id"]) : undefined,
+              amount: Number(p["amount"] ?? 0) || 0,
+              status: String(p["status"] ?? "pending").toLowerCase(),
+              provider: p["provider"] ? String(p["provider"]) : "Manual / Cash",
+              created_at: p["created_at"] ? String(p["created_at"]) : undefined,
+            })),
+          );
+        } else {
+          setPaymentList([]);
+        }
+        if (rRes.status === "fulfilled") {
+          setRatingList(
+            rRes.value.map((r) => ({
+              id: String(r["id"] ?? ""),
+              job_id: r["job_id"] ? String(r["job_id"]) : undefined,
+              score: Number(r["score"] ?? 0) || 0,
+              comment: r["comment"] ? String(r["comment"]) : undefined,
+              created_at: r["created_at"] ? String(r["created_at"]) : undefined,
+            })),
+          );
+        } else {
+          setRatingList([]);
+        }
+      })
+      .finally(() => {
+        if (active) setLoading(false);
+      });
+    return () => {
+      active = false;
+    };
+  }, [live, currentUser?.id]);
+
   const completed = jobs.filter((j) => j.status === "completed");
-  const paymentRows = live ? [] : payments.filter((p) => filter === "all" || p.status === filter);
+  const filteredPayments = paymentList.filter((p) =>
+    filter === "all" ? true : p.status === filter,
+  );
+  const confirmedTotal = paymentList
+    .filter((p) => ["confirmed", "completed", "recorded", "paid"].includes(p.status))
+    .reduce((sum, p) => sum + p.amount, 0);
+  const estimatedCompletedTotal = completed.reduce(
+    (sum, j) => sum + (j.offered_wage || 0) * (j.duration_days || 1),
+    0,
+  );
+  const avgRating =
+    ratingList.length > 0
+      ? (ratingList.reduce((s, r) => s + r.score, 0) / ratingList.length).toFixed(1)
+      : currentUser?.rating
+        ? currentUser.rating.toFixed(1)
+        : "—";
+  const pendingCount = paymentList.filter((p) => p.status === "pending").length;
+
+  const downloadCsv = () => {
+    const escapeCsv = (value: unknown) => {
+      const text = String(value ?? "");
+      const safe = /^[=+\-@]/.test(text) ? "'" + text : text;
+      return `"${safe.replace(/"/g, '""')}"`;
+    };
+    const csv =
+      ["Job", "Amount", "Method", "Status", "Date"].map(escapeCsv).join(",") +
+      "\n" +
+      paymentList
+        .map((p) =>
+          [
+            jobs.find((j) => j.id === p.job_id)?.title || p.job_id || "Work",
+            p.amount,
+            p.provider || "Manual",
+            p.status,
+            p.created_at ? dateLabel(p.created_at) : "",
+          ]
+            .map(escapeCsv)
+            .join(","),
+        )
+        .join("\n");
+    const url = URL.createObjectURL(new Blob([csv], { type: "text/csv" }));
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = "e-chowk-khata.csv";
+    a.click();
+    URL.revokeObjectURL(url);
+    toast.success("Khata downloaded · खाता डाउनलोड हो गया");
+  };
+
   return (
     <AppShell>
       <PageHeading
         title="Digital Khata"
-        hindi="मेहनत का हिसाब, साफ़ और सरल। Your work, earnings, and trust."
-        action={!live ? (
-          <Button
-            variant="outline"
-            className="button-large"
-            onClick={() => {
-              const escapeCsv = (value: unknown) => {
-                const text = String(value ?? "");
-                const safe = /^[=+\-@]/.test(text) ? "'" + text : text;
-                return `"${safe.replace(/"/g, '""')}"`;
-              };
-              const csv =
-                ["Job", "Amount", "Status", "Date"].map(escapeCsv).join(",") + "\n" +
-                payments
-                  .map((p) =>
-                    [jobs.find((j) => j.id === p.job_id)?.title, p.amount, p.status, p.date]
-                      .map(escapeCsv)
-                      .join(","),
-                  )
-                  .join("\n");
-              const url = URL.createObjectURL(new Blob([csv], { type: "text/csv" }));
-              const a = document.createElement("a");
-              a.href = url;
-              a.download = "e-chowk-demo-khata.csv";
-              a.click();
-              URL.revokeObjectURL(url);
-              toast.success("Khata downloaded");
-            }}
-          >
-            <Download />
-            Download record
-          </Button>
-        ) : undefined
+        hindi="मेहनत का हिसाब, साफ़ और सरल। Your live work, earnings, and trust."
+        action={
+          live && paymentList.length > 0 ? (
+            <Button variant="outline" className="button-large" onClick={downloadCsv}>
+              <Download />
+              Download record
+            </Button>
+          ) : undefined
         }
       />
-      <div className="stats-row">
-        <Stat
-          label="Recorded earnings"
-          value={rupees(payments.reduce((sum, p) => sum + p.amount, 0))}
-          note="Current period"
-          icon={<Wallet />}
-        />
-        <Stat
-          label="Completed jobs"
-          value={completed.length}
-          note="Work records"
-          icon={<BriefcaseBusiness />}
-        />
-        <Stat label="Average rating" value="4.9" note="From these jobs" icon={<Star />} />
-        <Stat
-          label="Payment transfers"
-          value="Not live"
-          note="Production payments coming soon"
-          icon={<ShieldCheck />}
-        />
-      </div>
-      <div className="notice warm mb-6">
-        <Wallet />
-        <span>
-          <strong>{live ? "Payment records are not connected on web yet." : "Payment integration · Coming soon."}</strong>{" "}
-          {live ? "Live job history is shown above. Payments are tracked as khata records." : "Sign in to view your live khata and payment records."}
-        </span>
-      </div>
-      <div className="stack">
-        <section className="panel">
-          <div className="panel-title">
-            <h3>Payment records · भुगतान का हिसाब</h3>
-            <select
-              className="filter-input w-auto! text-xs!"
-              aria-label="Transaction status"
-              value={filter}
-              onChange={(e) => setFilter(e.target.value)}
-            >
-              <option value="all">All records</option>
-              <option value="recorded">Recorded</option>
-              <option value="pending">Pending</option>
-            </select>
+
+      {!live ? (
+        <section className="panel mt-4">
+          <div className="empty-state">
+            <Wallet />
+            <h3>Sign in to view your Digital Khata</h3>
+            <p className="mt-2">
+              अपने असली काम, कमाई और रेटिंग देखने के लिए लॉगिन करें।
+            </p>
+            <Button asChild className="mt-5">
+              <Link to="/login">
+                Go to login <ArrowRight />
+              </Link>
+            </Button>
           </div>
-          {paymentRows.length ? (
-            <div className="table-scroll">
-              <table className="data-table">
-                <thead>
-                  <tr>
-                    <th>WORK</th>
-                    <th>DATE</th>
-                    <th>AMOUNT</th>
-                    <th>METHOD</th>
-                    <th>STATUS</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {paymentRows.map((p) => (
-                    <tr key={p.id}>
-                      <td>
-                        <Link to="/jobs/$jobId" params={{ jobId: p.job_id }}>
-                          <strong>{jobs.find((j) => j.id === p.job_id)?.title}</strong>
-                          <small>Jaipur · completed</small>
-                        </Link>
-                      </td>
-                      <td>{p.date}</td>
-                      <td>
-                        <strong className="text-primary">{rupees(p.amount)}</strong>
-                      </td>
-                      <td>{p.method}</td>
-                      <td>
-                        <Pill tone="success">{p.status}</Pill>
-                      </td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
-          ) : (
-            <div className="empty-state">
-              <Wallet />
-              <h3>No pending payment records</h3>
-              <p className="mt-2">All records are up to date.</p>
-            </div>
-          )}
         </section>
-        <section className="panel">
-          <h3>Your completed work</h3>
-          {completed.map((j) => {
-            const review = ratings.find((r) => r.job_id === j.id);
-            return (
-              <div className="list-row" key={j.id}>
-                <IconBox tone="green">
-                  <Check />
-                </IconBox>
-                <div className="list-row-content">
-                  <h4>{j.title}</h4>
-                  <p>
-                    {j.employer} · {dateLabel(j.starts_at)} · {j.duration_days} days
-                  </p>
-                  {review && <p>“{review.comment}”</p>}
-                </div>
-                <div className="text-right">
-                  <strong className="text-primary text-sm">
-                    {rupees(j.offered_wage * j.duration_days)}
-                  </strong>
-                  <div>
-                    <Rating value={review?.score || 5} />
-                  </div>
-                </div>
-                <Link
-                  to="/jobs/$jobId"
-                  params={{ jobId: j.id }}
-                  aria-label={`View completed ${j.title}`}
+      ) : (
+        <>
+          <div className="stats-row">
+            <Stat
+              label={role === "employer" ? "Total recorded paid" : "Recorded earnings"}
+              value={rupees(confirmedTotal > 0 ? confirmedTotal : estimatedCompletedTotal)}
+              note={
+                confirmedTotal > 0
+                  ? `${paymentList.length} verified records`
+                  : completed.length > 0
+                    ? "Estimated from completed jobs"
+                    : "No earnings recorded yet"
+              }
+              icon={<Wallet />}
+            />
+            <Stat
+              label="Completed jobs"
+              value={completed.length}
+              note="Live AWS RDS records"
+              icon={<BriefcaseBusiness />}
+            />
+            <Stat
+              label="Average rating"
+              value={avgRating}
+              note={
+                ratingList.length > 0
+                  ? `From ${ratingList.length} review(s)`
+                  : "No ratings yet"
+              }
+              icon={<Star />}
+            />
+            <Stat
+              label="Pending payments"
+              value={pendingCount}
+              note={pendingCount > 0 ? "Awaiting confirmation" : "All settled"}
+              icon={<ShieldCheck />}
+            />
+          </div>
+
+          <div className="stack">
+            <section className="panel">
+              <div className="panel-title">
+                <h3>Payment records · भुगतान का हिसाब</h3>
+                <select
+                  className="filter-input w-auto! text-xs!"
+                  aria-label="Transaction status"
+                  value={filter}
+                  onChange={(e) => setFilter(e.target.value)}
                 >
-                  <ArrowRight className="h-4 w-4" />
-                </Link>
+                  <option value="all">All records</option>
+                  <option value="confirmed">Confirmed</option>
+                  <option value="pending">Pending</option>
+                </select>
               </div>
-            );
-          })}
-        </section>
-      </div>
+              {loading ? (
+                <div className="empty-state">Loading payment records...</div>
+              ) : filteredPayments.length ? (
+                <div className="table-scroll">
+                  <table className="data-table">
+                    <thead>
+                      <tr>
+                        <th>WORK</th>
+                        <th>DATE</th>
+                        <th>AMOUNT</th>
+                        <th>METHOD</th>
+                        <th>STATUS</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {filteredPayments.map((p) => {
+                        const job = jobs.find((j) => j.id === p.job_id);
+                        return (
+                          <tr key={p.id}>
+                            <td>
+                              {p.job_id ? (
+                                <Link to="/jobs/$jobId" params={{ jobId: p.job_id }}>
+                                  <strong>{job?.title || "Work record"}</strong>
+                                  <small>{job?.location || "E-Chowk"}</small>
+                                </Link>
+                              ) : (
+                                <strong>Work record</strong>
+                              )}
+                            </td>
+                            <td>{p.created_at ? dateLabel(p.created_at) : "—"}</td>
+                            <td>
+                              <strong className="text-primary">{rupees(p.amount)}</strong>
+                            </td>
+                            <td>{p.provider || "Manual"}</td>
+                            <td>
+                              <Pill tone={p.status === "pending" ? "warm" : "success"}>
+                                {p.status}
+                              </Pill>
+                            </td>
+                          </tr>
+                        );
+                      })}
+                    </tbody>
+                  </table>
+                </div>
+              ) : (
+                <div className="empty-state">
+                  <Wallet />
+                  <h3>No payment records yet</h3>
+                  <p className="mt-2">
+                    अभी कोई भुगतान रिकॉर्ड नहीं है। Complete a job to build your Digital Khata.
+                  </p>
+                </div>
+              )}
+            </section>
+
+            <section className="panel">
+              <h3>Your completed work · पूरा हुआ काम</h3>
+              {completed.length === 0 ? (
+                <div className="empty-state">
+                  <BriefcaseBusiness />
+                  <h3>No completed jobs yet</h3>
+                  <p className="mt-2">
+                    {role === "employer"
+                      ? "जब कोई कामगार आपका काम पूरा करेगा, वह यहाँ दिखेगा।"
+                      : "जब आप अपना पहला काम पूरा करेंगे, वह यहाँ रेटिंग और हिसाब के साथ दिखेगा।"}
+                  </p>
+                  <Button asChild variant="outline" className="mt-5">
+                    <Link to={role === "employer" ? "/create-job" : "/find-work"}>
+                      {role === "employer" ? "Post a job" : "Find work"} <ArrowRight />
+                    </Link>
+                  </Button>
+                </div>
+              ) : (
+                completed.map((j) => {
+                  const review = ratingList.find((r) => r.job_id === j.id);
+                  return (
+                    <div className="list-row" key={j.id}>
+                      <IconBox tone="green">
+                        <Check />
+                      </IconBox>
+                      <div className="list-row-content">
+                        <h4>{j.title}</h4>
+                        <p>
+                          {role === "employer"
+                            ? j.assigned_worker_name || "Worker"
+                            : j.employer}{" "}
+                          · {j.location} · {j.duration_days} days
+                        </p>
+                        {review?.comment && <p>“{review.comment}”</p>}
+                      </div>
+                      <div className="text-right">
+                        <strong className="text-primary text-sm">
+                          {rupees(j.offered_wage * j.duration_days)}
+                        </strong>
+                        <div>
+                          {review ? (
+                            <Rating value={review.score} />
+                          ) : (
+                            <span className="small muted">No rating yet</span>
+                          )}
+                        </div>
+                      </div>
+                      <Link
+                        to="/jobs/$jobId"
+                        params={{ jobId: j.id }}
+                        aria-label={`View completed ${j.title}`}
+                      >
+                        <ArrowRight className="h-4 w-4" />
+                      </Link>
+                    </div>
+                  );
+                })
+              )}
+            </section>
+          </div>
+        </>
+      )}
     </AppShell>
   );
 }

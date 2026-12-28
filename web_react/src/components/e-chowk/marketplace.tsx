@@ -194,14 +194,25 @@ export function WorkerDashboard() {
                 View all <ArrowRight />
               </Link>
             </div>
-            <div className="grid-3">
-              {jobs
-                .filter((j) => j.status === "open")
-                .slice(0, 4)
-                .map((j) => (
-                  <JobCard key={j.id} job={j} />
-                ))}
-            </div>
+            {jobs.filter((j) => j.status === "open").length > 0 ? (
+              <div className="grid-3">
+                {jobs
+                  .filter((j) => j.status === "open")
+                  .slice(0, 4)
+                  .map((j) => (
+                    <JobCard key={j.id} job={j} />
+                  ))}
+              </div>
+            ) : (
+              <div className="panel empty-state">
+                <BriefcaseBusiness />
+                <h3>No open jobs right now</h3>
+                <p className="mt-2">अभी कोई नया काम उपलब्ध नहीं है। Keep your profile updated to get matched first.</p>
+                <Button asChild variant="outline" className="mt-4">
+                  <Link to="/find-work">Browse all jobs <ArrowRight /></Link>
+                </Button>
+              </div>
+            )}
           </div>
           <section className="panel">
             <div className="panel-title">
@@ -289,18 +300,22 @@ export function WorkerDashboard() {
               </Link>
             </div>
             <div className="mini-list">
-              {notifications.slice(0, 3).map((n) => (
-                <Link to="/notifications" className="list-row" key={n.id}>
-                  <IconBox tone={n.type === "job" ? "green" : ""}>
-                    {n.type === "job" ? <BriefcaseBusiness /> : <Bell />}
-                  </IconBox>
-                  <div className="list-row-content">
-                    <h4>{n.title}</h4>
-                    <p>{n.time}</p>
-                  </div>
-                  {!n.read && <span className="dot" />}
-                </Link>
-              ))}
+              {notifications.length > 0 ? (
+                notifications.slice(0, 3).map((n) => (
+                  <Link to="/notifications" className="list-row" key={n.id}>
+                    <IconBox tone={n.type === "job" ? "green" : ""}>
+                      {n.type === "job" ? <BriefcaseBusiness /> : <Bell />}
+                    </IconBox>
+                    <div className="list-row-content">
+                      <h4>{n.title}</h4>
+                      <p>{n.time}</p>
+                    </div>
+                    {!n.read && <span className="dot" />}
+                  </Link>
+                ))
+              ) : (
+                <p className="small muted py-3">No new notifications yet.</p>
+              )}
             </div>
           </section>
           <section className="panel">
@@ -741,28 +756,39 @@ export function EmployerDashboard() {
                 New request
               </Link>
             </div>
-            {own
-              .filter((j) => j.status !== "completed" && j.status !== "cancelled")
-              .map((j) => (
-                <div className="list-row" key={j.id}>
-                  <IconBox>
-                    <BriefcaseBusiness />
-                  </IconBox>
-                  <div className="list-row-content">
-                    <h4>{j.title}</h4>
-                    <p>
-                      {j.location} · {rupees(j.offered_wage)}/day
-                      {j.assigned_worker_name ? ` · Assigned: ${j.assigned_worker_name}` : ""}
-                    </p>
+            {own.filter((j) => j.status !== "completed" && j.status !== "cancelled").length > 0 ? (
+              own
+                .filter((j) => j.status !== "completed" && j.status !== "cancelled")
+                .map((j) => (
+                  <div className="list-row" key={j.id}>
+                    <IconBox>
+                      <BriefcaseBusiness />
+                    </IconBox>
+                    <div className="list-row-content">
+                      <h4>{j.title}</h4>
+                      <p>
+                        {j.location} · {rupees(j.offered_wage)}/day
+                        {j.assigned_worker_name ? ` · Assigned: ${j.assigned_worker_name}` : ""}
+                      </p>
+                    </div>
+                    <Pill tone={j.status === "open" || j.status === "in_progress" ? "success" : "neutral"}>
+                      {j.status.replace("_", " ")}
+                    </Pill>
+                    <Link to="/jobs/$jobId" params={{ jobId: j.id }} aria-label={`View ${j.title}`}>
+                      <ChevronRight className="h-4 w-4" />
+                    </Link>
                   </div>
-                  <Pill tone={j.status === "open" || j.status === "in_progress" ? "success" : "neutral"}>
-                    {j.status.replace("_", " ")}
-                  </Pill>
-                  <Link to="/jobs/$jobId" params={{ jobId: j.id }} aria-label={`View ${j.title}`}>
-                    <ChevronRight className="h-4 w-4" />
-                  </Link>
-                </div>
-              ))}
+                ))
+            ) : (
+              <div className="empty-state py-6">
+                <BriefcaseBusiness />
+                <h3>No active job requests</h3>
+                <p className="mt-2">Post a job to start receiving applications from nearby skilled workers.</p>
+                <Button asChild className="mt-4" size="sm">
+                  <Link to="/create-job"><Plus /> Post a job</Link>
+                </Button>
+              </div>
+            )}
           </section>
           <section className="panel">
             <div className="panel-title">
@@ -824,21 +850,26 @@ export function EmployerDashboard() {
                 View all
               </Link>
             </div>
-            {users
-              .filter((u) => u.role === "worker" && u.is_available)
-              .slice(0, 3)
-              .map((w, i) => (
-                <div className="list-row" key={w.id}>
-                  <Avatar name={w.full_name} tone={i} />
-                  <div className="list-row-content">
-                    <h4>{w.full_name}</h4>
-                    <p>
-                      {w.skill_category} · {w.distance} km
-                    </p>
+            {users.filter((u) => u.role === "worker" && u.is_available).length > 0 ? (
+              users
+                .filter((u) => u.role === "worker" && u.is_available)
+                .slice(0, 3)
+                .map((w, i) => (
+                  <div className="list-row" key={w.id}>
+                    <Avatar name={w.full_name} tone={i} />
+                    <div className="list-row-content">
+                      <h4>{w.full_name}</h4>
+                      <p>
+                        {w.skill_category}
+                        {w.current_location && w.current_location !== "—" ? ` · ${w.current_location}` : ""}
+                      </p>
+                    </div>
+                    {w.rating ? <Rating value={w.rating} /> : null}
                   </div>
-                  <Rating value={w.rating} />
-                </div>
-              ))}
+                ))
+            ) : (
+              <p className="small muted py-3">No available workers found nearby yet.</p>
+            )}
           </section>
           <section className="panel">
             <IconBox tone="green">
