@@ -53,4 +53,9 @@ export class JobsController {
   complete(@CurrentUser() user: { sub: string }, @Param('id') id: string) {
     return this.jobs.complete(user.sub, id);
   }
+
+  @Post(':id/cancel')
+  cancel(@CurrentUser() user: { sub: string }, @Param('id') id: string) {
+    return this.jobs.cancel(user.sub, id);
+  }
 }

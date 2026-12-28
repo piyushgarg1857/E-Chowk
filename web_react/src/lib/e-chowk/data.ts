@@ -26,6 +26,10 @@ export interface Job {
   starts_at: string;
   status: JobStatus;
   employer: string;
+  employer_phone?: string;
+  assigned_worker_id?: string;
+  assigned_worker_name?: string;
+  assigned_worker_phone?: string;
   distance: number;
 }
 export interface JobApplication {
@@ -34,6 +38,11 @@ export interface JobApplication {
   worker_id: string;
   status: "pending" | "accepted" | "rejected" | "completed";
   created_at: string;
+  worker_name?: string;
+  worker_phone?: string;
+  worker_skill?: string;
+  worker_rating?: number;
+  worker_location?: string;
 }
 export interface Notification {
   id: string;

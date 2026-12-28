@@ -146,21 +146,35 @@ export function toUser(o: Record<string, unknown>): User {
 }
 export function toJob(o: Record<string, unknown>): Job {
   const employer = pick(o, "employer") as Record<string, unknown> | string | undefined;
+  const requiredSkill = str(pick(o, "required_skill", "requiredSkill", "skill"), "General");
+  const description = str(pick(o, "description"));
+  const explicitTitle = str(pick(o, "title")).trim();
+  const derivedTitle =
+    explicitTitle ||
+    (description.trim()
+      ? description.trim().split(" - ")[0].slice(0, 60)
+      : `${requiredSkill} work`);
+  const employerName =
+    str(pick(o, "employer_name", "employerName")) ||
+    (typeof employer === "object" && employer
+      ? str(pick(employer, "full_name", "fullName", "name"), "Employer")
+      : str(employer, "Employer"));
   return {
     id: str(o["id"]),
     employer_id: str(pick(o, "employer_id", "employerId")),
-    required_skill: str(pick(o, "required_skill", "requiredSkill", "skill")),
-    title: str(pick(o, "title"), "Job"),
-    description: str(pick(o, "description")),
+    required_skill: requiredSkill,
+    title: derivedTitle,
+    description,
     location: str(pick(o, "location")),
     offered_wage: num(pick(o, "offered_wage", "offeredWage", "wage")),
     duration_days: num(pick(o, "duration_days", "durationDays"), 1),
     starts_at: str(pick(o, "starts_at", "startsAt", "start_date", "created_at", "createdAt")),
     status: (str(pick(o, "status"), "open").toLowerCase() as Job["status"]) || "open",
-    employer:
-      typeof employer === "object" && employer
-        ? str(pick(employer, "full_name", "fullName", "name"), "Employer")
-        : str(employer, "Employer"),
+    employer: employerName,
+    employer_phone: str(pick(o, "employer_phone", "employerPhone")) || undefined,
+    assigned_worker_id: str(pick(o, "assigned_worker_id", "assignedWorkerId")) || undefined,
+    assigned_worker_name: str(pick(o, "assigned_worker_name", "assignedWorkerName")) || undefined,
+    assigned_worker_phone: str(pick(o, "assigned_worker_phone", "assignedWorkerPhone")) || undefined,
     distance: num(pick(o, "distance", "distance_km")),
   };
 }
@@ -172,6 +186,13 @@ export function toApplication(o: Record<string, unknown>): JobApplication {
     status:
       (str(pick(o, "status"), "pending").toLowerCase() as JobApplication["status"]) || "pending",
     created_at: str(pick(o, "created_at", "createdAt", "applied_at", "appliedAt")),
+    worker_name: str(pick(o, "worker_name", "workerName")) || undefined,
+    worker_phone: str(pick(o, "worker_phone", "workerPhone")) || undefined,
+    worker_skill: str(pick(o, "worker_skill", "workerSkill")) || undefined,
+    worker_rating: pick(o, "worker_rating", "workerRating") !== undefined
+      ? num(pick(o, "worker_rating", "workerRating"))
+      : undefined,
+    worker_location: str(pick(o, "worker_location", "workerLocation")) || undefined,
   };
 }
 export function toNotification(o: Record<string, unknown>): Notification {
@@ -240,6 +261,7 @@ export const api = {
   decideApplication: (applicationId: string, status: "accepted" | "rejected") => request<Record<string, unknown>>("/jobs/applications/" + encodeURIComponent(applicationId), { method: "PATCH", body: { status } }).then(toApplication),
   startJob: (jobId: string) => request<Record<string, unknown>>("/jobs/" + encodeURIComponent(jobId) + "/start", { method: "POST" }).then(toJob),
   completeJob: (jobId: string) => request<Record<string, unknown>>("/jobs/" + encodeURIComponent(jobId) + "/complete", { method: "POST" }),
+  cancelJob: (jobId: string) => request<Record<string, unknown>>("/jobs/" + encodeURIComponent(jobId) + "/cancel", { method: "POST" }).then(toJob),
   matchingJobs: async (limit = 20) => list(await request("/matching/jobs?limit=" + encodeURIComponent(limit))).map(toJob),
   matchingWorkersForJob: async (jobId: string) => list(await request("/matching/jobs/" + encodeURIComponent(jobId) + "/workers")).map((w) => ({ ...toUser(w), role: "worker" as Role })),
   agentMessage: (message: string) => request<{ reply: string; session_id: string }>("/agent/message", { method: "POST", body: { message } }),

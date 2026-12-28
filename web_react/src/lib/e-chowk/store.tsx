@@ -85,15 +85,31 @@ function useDemoState() {
     else setLiveNotes([]);
 
     if (activeUserRole === "worker") {
-      const [jobsR, appsR] = await Promise.allSettled([api.matchingJobs(50), api.myApplications()]);
+      const [jobsR, myWorkR, appsR] = await Promise.allSettled([
+        api.matchingJobs(50),
+        api.myWork(),
+        api.myApplications(),
+      ]);
       const matched = jobsR.status === "fulfilled" ? jobsR.value : [];
-      if (matched.length > 0) {
-        setLiveJobs(matched);
-      } else {
-        const fallbackJobs = await api.jobs({ limit: 50 }).catch(() => []);
-        setLiveJobs(fallbackJobs);
+      const myWork = myWorkR.status === "fulfilled" ? myWorkR.value : [];
+      const apps = appsR.status === "fulfilled" ? appsR.value : [];
+      const openPool =
+        matched.length > 0 ? matched : await api.jobs({ limit: 50 }).catch(() => []);
+      const jobMap = new Map<string, Job>();
+      myWork.forEach((j) => jobMap.set(j.id, j));
+      openPool.forEach((j) => {
+        if (!jobMap.has(j.id)) jobMap.set(j.id, j);
+      });
+      // Also fetch any job referenced in worker's applications (e.g. rejected/cancelled) not yet in pool
+      const missingIds = [...new Set(apps.map((a) => a.job_id).filter((id) => !jobMap.has(id)))];
+      if (missingIds.length > 0) {
+        const fetched = await Promise.allSettled(missingIds.map((id) => api.job(id)));
+        fetched.forEach((r) => {
+          if (r.status === "fulfilled") jobMap.set(r.value.id, r.value);
+        });
       }
-      setLiveApps(appsR.status === "fulfilled" ? appsR.value : []);
+      setLiveJobs([...jobMap.values()]);
+      setLiveApps(apps);
       setLiveWorkers([]);
     } else if (activeUserRole === "employer") {
       const jobsR = await api.myJobs().catch(() => []);
@@ -192,6 +208,9 @@ function useDemoState() {
       if (liveRole === "employer") {
         const apps = await api.applications(id).catch(() => []);
         setLiveApps((prev) => [...prev.filter((a) => a.job_id !== id), ...apps]);
+      } else if (liveRole === "worker") {
+        const apps = await api.myApplications().catch(() => []);
+        setLiveApps(apps);
       }
     } catch (e) {
       if (!(e instanceof ApiError && e.status === 404)) toast.error(errText(e));
@@ -348,12 +367,15 @@ function useDemoState() {
           setLiveJobs((prev) => (prev ?? []).map((j) => (j.id === id ? updated : j)));
         } else if (status === "completed") {
           await api.completeJob(id);
-          await refresh();
+        } else if (status === "cancelled") {
+          const updated = await api.cancelJob(id);
+          setLiveJobs((prev) => (prev ?? []).map((j) => (j.id === id ? updated : j)));
         } else {
           toast.info("This job transition is not available from the current web action.");
           return;
         }
-        toast.success(`Job ${status.replace("_", " ")} · status updated`);
+        await refresh();
+        toast.success(`Job ${status.replace("_", " ")} · स्थिति अपडेट हो गई`);
       } catch (e) {
         toast.error(errText(e));
       }

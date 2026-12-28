@@ -90,11 +90,32 @@ export function VoiceBand({ employer = false }: { employer?: boolean }) {
 export function WorkerDashboard() {
   const { currentUser, updateProfile, jobs, applications, notifications, live } = useDemo();
   const workerApps = applications.filter((a) => a.worker_id === currentUser?.id || (!live && a.worker_id === "w1"));
-  const active = jobs.find((j) => j.status === "in_progress");
+  const active = jobs.find(
+    (j) =>
+      (j.status === "in_progress" || j.status === "assigned") &&
+      (j.assigned_worker_id === currentUser?.id ||
+        workerApps.some((a) => a.job_id === j.id && a.status === "accepted")),
+  );
   const pendingCount = workerApps.filter((a) => a.status === "pending").length;
-  const completedCount = live ? workerApps.filter((a) => a.status === "completed").length : 12;
-  const ratingVal = currentUser?.rating ? currentUser.rating.toFixed(1) : (live ? "5.0" : "4.8");
-  const wageLabel = currentUser?.daily_wage ? rupees(currentUser.daily_wage) : (live ? "Not set" : "₹12,450");
+  const completedCount = workerApps.filter((a) => a.status === "completed").length;
+  const ratingVal = currentUser?.rating ? currentUser.rating.toFixed(1) : "—";
+  const wageLabel = currentUser?.daily_wage ? rupees(currentUser.daily_wage) : "Not set";
+  const profileScore = [
+    currentUser?.full_name,
+    currentUser?.skill_category && currentUser.skill_category !== "—",
+    currentUser?.current_location && currentUser.current_location !== "—",
+    currentUser?.daily_wage,
+  ].filter(Boolean).length * 25;
+
+  const appStatusLabel = (appStatus: string, jobStatus?: string) => {
+    if (appStatus === "completed" || jobStatus === "completed")
+      return { text: "Completed · पूर्ण", tone: "success" };
+    if (appStatus === "rejected") return { text: "Rejected", tone: "neutral" };
+    if (appStatus === "accepted" && jobStatus === "in_progress")
+      return { text: "In progress · चालू", tone: "success" };
+    if (appStatus === "accepted") return { text: "Assigned · काम मिला", tone: "success" };
+    return { text: "In review · समीक्षा में", tone: "warm" };
+  };
 
   return (
     <AppShell area="worker">
@@ -129,6 +150,33 @@ export function WorkerDashboard() {
         />
         <Stat label="Your rating" value={ratingVal} note="Marketplace trust score" icon={<Star />} />
       </div>
+      {active && (
+        <section className="panel active-job mb-6">
+          <div className="between">
+            <Pill tone="success">
+              <span className="dot" />
+              {active.status === "assigned" ? "ASSIGNED TO YOU · काम मिला" : "WORK IN PROGRESS · काम चालू"}
+            </Pill>
+            <Pill tone="neutral">{active.status.replace("_", " ")}</Pill>
+          </div>
+          <h3 className="mt-3">{active.title}</h3>
+          <p className="small muted">
+            {active.employer} · {active.location}
+          </p>
+          <div className="between mt-4 flex-wrap gap-3">
+            <span className="job-wage">
+              {rupees(active.offered_wage)}
+              <small> / day</small>
+            </span>
+            <Button asChild size="sm">
+              <Link to="/jobs/$jobId" params={{ jobId: active.id }}>
+                {active.status === "assigned" ? "Open & start work" : "Open & mark complete"}{" "}
+                <ArrowRight />
+              </Link>
+            </Button>
+          </div>
+        </section>
+      )}
       <VoiceBand />
       <div className="dashboard-columns">
         <div className="stack">
@@ -158,86 +206,79 @@ export function WorkerDashboard() {
           <section className="panel">
             <div className="panel-title">
               <h3>Your applications</h3>
-              <Pill>{workerApps.filter((a) => a.status !== "completed").length} active</Pill>
+              <Pill>{workerApps.filter((a) => a.status !== "completed" && a.status !== "rejected").length} active</Pill>
             </div>
-            {workerApps
-              .filter((a) => a.status !== "completed")
-              .map((a) => {
+            {workerApps.length === 0 ? (
+              <p className="small muted py-4">You haven’t applied to any jobs yet.</p>
+            ) : (
+              workerApps.map((a) => {
                 const j = jobs.find((job) => job.id === a.job_id);
-                return j ? (
+                const badge = appStatusLabel(a.status, j?.status);
+                return (
                   <div className="list-row" key={a.id}>
                     <IconBox>
                       <BriefcaseBusiness />
                     </IconBox>
                     <div className="list-row-content">
-                      <h4>{j.title}</h4>
+                      <h4>{j ? j.title : "Job application"}</h4>
                       <p>
-                        {j.employer} · {dateLabel(a.created_at)}
+                        {j ? `${j.employer} · ${j.location} · ` : ""}
+                        {dateLabel(a.created_at)}
                       </p>
                     </div>
-                    <Pill tone={a.status === "accepted" ? "success" : "warm"}>
-                      {a.status === "pending" ? "In review" : a.status}
-                    </Pill>
-                    <Link to="/jobs/$jobId" params={{ jobId: j.id }} aria-label={`View ${j.title}`}>
+                    <Pill tone={badge.tone}>{badge.text}</Pill>
+                    <Link
+                      to="/jobs/$jobId"
+                      params={{ jobId: a.job_id }}
+                      aria-label={`View ${j?.title || "job"}`}
+                    >
                       <ChevronRight className="h-4 w-4 text-muted-foreground" />
                     </Link>
                   </div>
-                ) : null;
-              })}
+                );
+              })
+            )}
           </section>
-          {active && (
-            <section className="panel active-job">
-              <div className="between">
-                <Pill tone="success">
-                  <span className="dot" />
-                  CURRENT JOB
-                </Pill>
-                <Pill tone="neutral">In progress</Pill>
-              </div>
-              <h3>{active.title}</h3>
-              <p className="small muted">
-                {active.employer} · {active.location}
-              </p>
-              <div className="between mt-4">
-                <span className="job-wage">
-                  {rupees(active.offered_wage)}
-                  <small> / day</small>
-                </span>
-                <Link to="/jobs/$jobId" params={{ jobId: active.id }} className="text-link">
-                  Job details <ArrowRight />
-                </Link>
-              </div>
-            </section>
-          )}
         </div>
         <aside className="dashboard-aside stack">
           <section className="panel">
             <div className="flex-row">
-              <Avatar name={currentUser?.full_name || "RK"} large />
+              <Avatar name={currentUser?.full_name || "U"} large />
               <div>
-                <h3>{currentUser?.full_name}</h3>
-                <p className="small muted mt-1">{currentUser?.skill_category} · 8 years</p>
-                <Rating value={4.8} />
+                <h3>{currentUser?.full_name || "Your profile"}</h3>
+                <p className="small muted mt-1">
+                  {currentUser?.skill_category && currentUser.skill_category !== "—"
+                    ? currentUser.skill_category
+                    : "Skill not set"}
+                  {currentUser?.experience ? ` · ${currentUser.experience} yrs` : ""}
+                </p>
+                {currentUser?.rating ? <Rating value={currentUser.rating} /> : null}
               </div>
             </div>
             <hr className="rule" />
             <div className="profile-fact">
               <span className="muted">Location</span>
-              <strong>Jaipur</strong>
+              <strong>
+                {currentUser?.current_location && currentUser.current_location !== "—"
+                  ? currentUser.current_location
+                  : "Not set"}
+              </strong>
             </div>
             <div className="profile-fact">
               <span className="muted">Expected wage</span>
-              <strong>{rupees(currentUser?.daily_wage || 800)}/day</strong>
+              <strong>
+                {currentUser?.daily_wage ? `${rupees(currentUser.daily_wage)}/day` : "Not set"}
+              </strong>
             </div>
             <div className="between small mt-4 mb-2">
               <span>Profile completion</span>
-              <strong>80%</strong>
+              <strong>{profileScore}%</strong>
             </div>
             <div className="progress-track">
-              <div className="progress-fill" />
+              <div className="progress-fill" style={{ width: `${profileScore}%` }} />
             </div>
             <Link to="/profile" className="text-link mt-4">
-              Complete your profile <ArrowRight />
+              {profileScore < 100 ? "Complete your profile" : "Edit your profile"} <ArrowRight />
             </Link>
           </section>
           <section className="panel">
@@ -701,7 +742,7 @@ export function EmployerDashboard() {
               </Link>
             </div>
             {own
-              .filter((j) => j.status !== "completed")
+              .filter((j) => j.status !== "completed" && j.status !== "cancelled")
               .map((j) => (
                 <div className="list-row" key={j.id}>
                   <IconBox>
@@ -711,9 +752,10 @@ export function EmployerDashboard() {
                     <h4>{j.title}</h4>
                     <p>
                       {j.location} · {rupees(j.offered_wage)}/day
+                      {j.assigned_worker_name ? ` · Assigned: ${j.assigned_worker_name}` : ""}
                     </p>
                   </div>
-                  <Pill tone={j.status === "open" ? "success" : "neutral"}>
+                  <Pill tone={j.status === "open" || j.status === "in_progress" ? "success" : "neutral"}>
                     {j.status.replace("_", " ")}
                   </Pill>
                   <Link to="/jobs/$jobId" params={{ jobId: j.id }} aria-label={`View ${j.title}`}>
@@ -731,19 +773,22 @@ export function EmployerDashboard() {
               candidates.map((a) => {
                 const user = users.find((u) => u.id === a.worker_id);
                 const job = jobs.find((j) => j.id === a.job_id);
+                const workerName = a.worker_name || user?.full_name || "Worker";
+                const workerSkill = a.worker_skill || user?.skill_category || "Skill";
                 return (
                   <div className="list-row flex-wrap" key={a.id}>
-                    <Avatar name={user?.full_name || "Worker"} />
+                    <Avatar name={workerName} />
                     <div className="list-row-content">
-                      <h4>{user?.full_name}</h4>
+                      <h4>{workerName}</h4>
                       <p>
-                        {job?.title} · {user?.skill_category}
+                        {job?.title} · {workerSkill}
+                        {a.worker_location ? ` · ${a.worker_location}` : ""}
                       </p>
                     </div>
                     <div className="action-row">
                       <Confirm
                         title="Accept this candidate?"
-                        description={`Assign ${job?.title} to ${user?.full_name}. The real backend must verify employer ownership and worker eligibility.`}
+                        description={`Assign ${job?.title} to ${workerName}. Other pending applications for this job will be rejected automatically.`}
                         trigger={
                           <Button size="sm">
                             <Check />
@@ -754,7 +799,7 @@ export function EmployerDashboard() {
                       />
                       <Confirm
                         title="Reject this application?"
-                        description="The worker’s application will be marked rejected in the demo."
+                        description={`Mark ${workerName}'s application as rejected.`}
                         trigger={
                           <Button variant="outline" size="sm">
                             Reject
@@ -824,14 +869,30 @@ export function JobDetails({ jobId }: { jobId: string }) {
           <h3>Job not found</h3>
           <p className="mt-2">This job may have been completed or removed.</p>
           <Button asChild className="mt-5">
-            <Link to="/find-work">Find other work</Link>
+            <Link to={role === "employer" ? "/employer" : "/find-work"}>
+              {role === "employer" ? "Back to dashboard" : "Find other work"}
+            </Link>
           </Button>
         </div>
       </AppShell>
     );
   const app = applications.find((a) => a.job_id === jobId && (a.worker_id === currentUser?.id || (!live && a.worker_id === "w1")));
   const own = role === "employer" && (job.employer_id === currentUser?.id || (!live && job.employer_id === "e1"));
+  const isAssignedWorker =
+    role === "worker" &&
+    (job.assigned_worker_id === currentUser?.id ||
+      app?.status === "accepted" ||
+      app?.status === "completed");
   const candidates = applications.filter((a) => a.job_id === jobId);
+  const assignedPhone = job.assigned_worker_phone
+    ? job.assigned_worker_phone.replace(/\D/g, "").slice(-10)
+    : "";
+  const employerPhone = job.employer_phone
+    ? job.employer_phone.replace(/\D/g, "").slice(-10)
+    : "";
+  const hasApplications = candidates.length > 0 || Boolean(app);
+  const isAssignedOrBeyond = ["assigned", "in_progress", "completed"].includes(job.status);
+
   return (
     <AppShell>
       <Link to={role === "employer" ? "/employer" : "/find-work"} className="text-link mb-6">
@@ -839,7 +900,7 @@ export function JobDetails({ jobId }: { jobId: string }) {
       </Link>
       <PageHeading
         title={job.title}
-        hindi={`${job.required_skill} · ${hindiSkills[job.required_skill]} · ${job.location}`}
+        hindi={`${job.required_skill}${hindiSkills[job.required_skill] ? ` · ${hindiSkills[job.required_skill]}` : ""} · ${job.location}`}
         action={
           <div className="flex items-center gap-2">
             <Button
@@ -857,7 +918,7 @@ export function JobDetails({ jobId }: { jobId: string }) {
               <Share2 className="h-3.5 w-3.5" />
               Share
             </Button>
-            <Pill tone={job.status === "open" ? "success" : "neutral"}>
+            <Pill tone={job.status === "open" || job.status === "in_progress" || job.status === "completed" ? "success" : "neutral"}>
               {job.status.replace("_", " ").toUpperCase()}
             </Pill>
           </div>
@@ -867,14 +928,16 @@ export function JobDetails({ jobId }: { jobId: string }) {
         <div className="stack">
           <section className="panel">
             <h3>About the work · काम की जानकारी</h3>
-            <p className="mt-4 text-sm text-muted-foreground leading-7">{job.description}</p>
+            <p className="mt-4 text-sm text-muted-foreground leading-7">
+              {job.description || "No additional description provided."}
+            </p>
             <div className="detail-facts">
               {[
                 { icon: Wallet, label: "Offered wage", value: `${rupees(job.offered_wage)} / day` },
                 {
                   icon: CalendarDays,
                   label: "Start date",
-                  value: `${dateLabel(job.starts_at)} 2026`,
+                  value: job.starts_at ? dateLabel(job.starts_at) : "Flexible",
                 },
                 { icon: Clock3, label: "Duration", value: `${job.duration_days} days` },
                 { icon: MapPin, label: "Location", value: job.location },
@@ -891,45 +954,83 @@ export function JobDetails({ jobId }: { jobId: string }) {
               ))}
             </div>
             <hr className="rule" />
-            <h3>Employer details</h3>
-            <div className="flex-row mt-4">
-              <Avatar name={job.employer} />
-              <div>
-                <strong>{job.employer}</strong>
-                <p className="small muted">Verified Employer · E-Chowk</p>
-                <Rating value={4.9} />
+            <div className="between flex-wrap gap-3">
+              <div className="flex-row">
+                <Avatar name={job.employer} />
+                <div>
+                  <strong>{job.employer}</strong>
+                  <p className="small muted">Employer · E-Chowk</p>
+                </div>
               </div>
+              {isAssignedWorker && employerPhone && (
+                <div className="flex items-center gap-2">
+                  <Button asChild variant="outline" size="sm">
+                    <a href={`tel:+91${employerPhone}`}>
+                      <Phone />
+                      Call
+                    </a>
+                  </Button>
+                  <Button asChild variant="outline" size="sm">
+                    <a
+                      href={`https://wa.me/91${employerPhone}?text=${encodeURIComponent(`Namaste, I am assigned to your ${job.required_skill} job on E-Chowk.`)}`}
+                      target="_blank"
+                      rel="noreferrer"
+                    >
+                      <MessageCircle />
+                    </a>
+                  </Button>
+                </div>
+              )}
             </div>
           </section>
           <section className="panel">
-            <h3>{own ? "Job activity" : "Application timeline"} · आवेदन का सफर</h3>
+            <h3>{own ? "Job lifecycle · काम की स्थिति" : "Application timeline · आवेदन का सफर"}</h3>
             <Timeline
               items={[
                 {
-                  title: app ? "Application submitted" : "Review the job",
-                  description: app
-                    ? `Submitted ${dateLabel(app.created_at)}`
-                    : "Check wage, location, and work details.",
-                  done: true,
+                  title: own
+                    ? "Job published"
+                    : app
+                      ? "Application submitted"
+                      : "Review the job",
+                  description: own
+                    ? hasApplications
+                      ? `${candidates.length} applicant(s) received.`
+                      : "Waiting for skilled workers to apply."
+                    : app
+                      ? `Submitted ${dateLabel(app.created_at)}`
+                      : "Check wage, location, and work details.",
+                  done: own ? true : Boolean(app),
                 },
                 {
-                  title: app?.status === "rejected" ? "Application rejected" : "Employer review",
+                  title:
+                    job.status === "cancelled"
+                      ? "Job cancelled"
+                      : app?.status === "rejected"
+                        ? "Application rejected"
+                        : isAssignedOrBeyond
+                          ? `Assigned${job.assigned_worker_name ? ` to ${job.assigned_worker_name}` : ""}`
+                          : "Employer review & assignment",
                   description:
-                    app?.status === "rejected"
-                      ? "The employer declined this application."
-                      : app?.status === "accepted" || app?.status === "completed"
-                        ? "Your application has been accepted."
-                        : "Employer reviews applications before assigning work.",
-                  done: !!app && app.status !== "pending",
+                    job.status === "cancelled"
+                      ? "This job was cancelled by the employer."
+                      : app?.status === "rejected"
+                        ? "The employer declined this application."
+                        : isAssignedOrBeyond
+                          ? own
+                            ? "Waiting for worker to start work."
+                            : "Congratulations! Open below to start work."
+                          : "Employer reviews applications before assigning work.",
+                  done: isAssignedOrBeyond || app?.status === "rejected" || job.status === "cancelled",
                 },
                 {
                   title: "Work in progress",
-                  description: "Start only after confirming the assignment.",
+                  description: "The assigned worker starts work once on site.",
                   done: job.status === "in_progress" || job.status === "completed",
                 },
                 {
                   title: "Completed & recorded",
-                  description: "Rating and payment records appear in your digital khata.",
+                  description: "Worker marks work done and record appears in digital khata.",
                   done: job.status === "completed",
                 },
               ]}
@@ -937,37 +1038,65 @@ export function JobDetails({ jobId }: { jobId: string }) {
           </section>
           {own && (
             <section className="panel">
-              <h3>Applicants</h3>
+              <div className="panel-title">
+                <h3>Applicants ({candidates.length})</h3>
+                {job.assigned_worker_name && (
+                  <Pill tone="success">Assigned: {job.assigned_worker_name}</Pill>
+                )}
+              </div>
               {candidates.length ? (
-                candidates.map((a) => (
-                  <div className="list-row flex-wrap" key={a.id}>
-                    <Avatar name={users.find((u) => u.id === a.worker_id)?.full_name || "Worker"} />
-                    <div className="list-row-content">
-                      <h4>{users.find((u) => u.id === a.worker_id)?.full_name}</h4>
-                      <Pill tone={a.status === "accepted" ? "success" : "warm"}>{a.status}</Pill>
-                    </div>
-                    {a.status === "pending" && (
-                      <div className="action-row">
-                        <Confirm
-                          title="Accept application?"
-                          description="This assigns the job to the selected worker."
-                          trigger={<Button size="sm">Accept</Button>}
-                          onConfirm={() => reviewApplication(a.id, "accepted")}
-                        />
-                        <Confirm
-                          title="Reject application?"
-                          description="This marks the application rejected in the demo."
-                          trigger={
-                            <Button variant="outline" size="sm">
-                              Reject
-                            </Button>
-                          }
-                          onConfirm={() => reviewApplication(a.id, "rejected")}
-                        />
+                candidates.map((a) => {
+                  const u = users.find((x) => x.id === a.worker_id);
+                  const name = a.worker_name || u?.full_name || "Worker";
+                  const phone = (a.worker_phone || u?.phone_number || "").replace(/\D/g, "").slice(-10);
+                  return (
+                    <div className="list-row flex-wrap" key={a.id}>
+                      <Avatar name={name} />
+                      <div className="list-row-content">
+                        <h4>{name}</h4>
+                        <p>
+                          {a.worker_skill || u?.skill_category || "Skill"}
+                          {a.worker_location ? ` · ${a.worker_location}` : ""}
+                        </p>
+                        <div className="mt-1">
+                          <Pill tone={a.status === "accepted" || a.status === "completed" ? "success" : a.status === "rejected" ? "neutral" : "warm"}>
+                            {a.status}
+                          </Pill>
+                        </div>
                       </div>
-                    )}
-                  </div>
-                ))
+                      <div className="action-row">
+                        {phone && (a.status === "accepted" || a.status === "pending") && (
+                          <Button asChild variant="outline" size="sm">
+                            <a href={`tel:+91${phone}`}>
+                              <Phone className="h-3.5 w-3.5" />
+                              Call
+                            </a>
+                          </Button>
+                        )}
+                        {a.status === "pending" && job.status === "open" && (
+                          <>
+                            <Confirm
+                              title="Accept application?"
+                              description={`Assign this job to ${name}. Other pending applications will be rejected automatically.`}
+                              trigger={<Button size="sm">Accept & Assign</Button>}
+                              onConfirm={() => reviewApplication(a.id, "accepted")}
+                            />
+                            <Confirm
+                              title="Reject application?"
+                              description={`Mark ${name}'s application as rejected.`}
+                              trigger={
+                                <Button variant="outline" size="sm">
+                                  Reject
+                                </Button>
+                              }
+                              onConfirm={() => reviewApplication(a.id, "rejected")}
+                            />
+                          </>
+                        )}
+                      </div>
+                    </div>
+                  );
+                })
               ) : (
                 <p className="small muted mt-4">No applications yet.</p>
               )}
@@ -981,7 +1110,7 @@ export function JobDetails({ jobId }: { jobId: string }) {
                   <strong>{rupees(job.offered_wage * job.duration_days)} recorded</strong>
                   <p className="small muted">Khata payment record</p>
                 </div>
-                <Rating value={5} />
+                <Pill tone="success">Completed</Pill>
               </div>
               <Link to="/history" className="text-link mt-4">
                 View digital khata <ArrowRight />
@@ -1001,46 +1130,143 @@ export function JobDetails({ jobId }: { jobId: string }) {
             <hr className="rule" />
             {own ? (
               <>
-                <p className="small muted mb-4">
-                  Manage this job. Changes require your confirmation.
-                </p>
-                {job.status === "assigned" && (
-                  <Confirm
-                    title="Start this job?"
-                    description="Move this assigned job to In Progress in the demo."
-                    trigger={<Button className="w-full">Start work</Button>}
-                    onConfirm={() => updateJobStatus(jobId, "in_progress")}
-                  />
-                )}{" "}
-                {job.status === "in_progress" && (
-                  <Confirm
-                    title="Mark work completed?"
-                    description="Confirm the work is complete. No payment will be transferred."
-                    trigger={
-                      <Button className="w-full">
-                        <Check />
-                        Mark completed
-                      </Button>
-                    }
-                    onConfirm={() => updateJobStatus(jobId, "completed")}
-                  />
-                )}{" "}
                 {job.status === "open" && (
-                  <Confirm
-                    title="Cancel this job?"
-                    description="This job will stop accepting new applications."
-                    trigger={
-                      <Button variant="outline" className="w-full">
-                        Cancel job
+                  <>
+                    <p className="small muted mb-4">
+                      Review applicants on the left and click <strong>Accept &amp; Assign</strong> to assign this job.
+                    </p>
+                    <Confirm
+                      title="Cancel this job?"
+                      description="This job will stop accepting new applications and pending requests will be closed."
+                      trigger={
+                        <Button variant="outline" className="w-full">
+                          Cancel job
+                        </Button>
+                      }
+                      onConfirm={() => updateJobStatus(jobId, "cancelled")}
+                    />
+                  </>
+                )}
+                {job.status === "assigned" && (
+                  <>
+                    <Pill tone="success">Assigned to {job.assigned_worker_name || "worker"}</Pill>
+                    <p className="small muted mt-3 mb-4">
+                      Waiting for the assigned worker to click <strong>Start work</strong> on their device.
+                    </p>
+                    {assignedPhone && (
+                      <div className="action-row mb-3">
+                        <Button asChild variant="outline" size="sm" className="flex-1">
+                          <a href={`tel:+91${assignedPhone}`}>
+                            <Phone /> Call worker
+                          </a>
+                        </Button>
+                        <Button asChild variant="outline" size="sm">
+                          <a
+                            href={`https://wa.me/91${assignedPhone}?text=${encodeURIComponent(`Namaste ${job.assigned_worker_name || ""}, I assigned you the ${job.required_skill} job on E-Chowk.`)}`}
+                            target="_blank"
+                            rel="noreferrer"
+                          >
+                            <MessageCircle />
+                          </a>
+                        </Button>
+                      </div>
+                    )}
+                    <Confirm
+                      title="Cancel this assigned job?"
+                      description="The assigned worker will be notified that the job is cancelled."
+                      trigger={
+                        <Button variant="outline" className="w-full">
+                          Cancel job
+                        </Button>
+                      }
+                      onConfirm={() => updateJobStatus(jobId, "cancelled")}
+                    />
+                  </>
+                )}
+                {job.status === "in_progress" && (
+                  <>
+                    <Pill tone="success">Work in progress</Pill>
+                    <p className="small muted mt-3">
+                      {job.assigned_worker_name || "The assigned worker"} has started this job and will mark it complete when finished.
+                    </p>
+                    {assignedPhone && (
+                      <Button asChild variant="outline" size="sm" className="w-full mt-3">
+                        <a href={`tel:+91${assignedPhone}`}>
+                          <Phone /> Call {job.assigned_worker_name || "worker"}
+                        </a>
                       </Button>
-                    }
-                    onConfirm={() => updateJobStatus(jobId, "cancelled")}
-                  />
+                    )}
+                  </>
+                )}
+                {job.status === "completed" && (
+                  <>
+                    <Pill tone="success">Completed · पूर्ण</Pill>
+                    <p className="small muted mt-3">
+                      Work has been marked completed. Check your Digital Khata for details.
+                    </p>
+                  </>
+                )}
+                {job.status === "cancelled" && (
+                  <Pill tone="neutral">Job cancelled</Pill>
+                )}
+              </>
+            ) : isAssignedWorker ? (
+              <>
+                {job.status === "assigned" && (
+                  <>
+                    <Pill tone="success">Assigned to you · काम मिल गया</Pill>
+                    <p className="small muted mt-3 mb-4">
+                      Employer ne aapko yeh kaam assign kar diya hai. Jab aap kaam shuru karein, neeche click karein.
+                    </p>
+                    <Confirm
+                      title="Start this job?"
+                      description="Confirm that you are starting work now. The employer will be notified."
+                      trigger={
+                        <Button className="button-large w-full">
+                          Start work · काम शुरू करें
+                        </Button>
+                      }
+                      onConfirm={() => updateJobStatus(jobId, "in_progress")}
+                    />
+                  </>
+                )}
+                {job.status === "in_progress" && (
+                  <>
+                    <Pill tone="success">Work in progress · काम चालू है</Pill>
+                    <p className="small muted mt-3 mb-4">
+                      Kaam poora hone par neeche click karke completion confirm karein.
+                    </p>
+                    <Confirm
+                      title="Mark work completed?"
+                      description="Confirm that you have completed this job. The employer will be notified."
+                      trigger={
+                        <Button className="button-large w-full">
+                          <Check />
+                          Mark completed · काम पूरा हुआ
+                        </Button>
+                      }
+                      onConfirm={() => updateJobStatus(jobId, "completed")}
+                    />
+                  </>
+                )}
+                {job.status === "completed" && (
+                  <>
+                    <Pill tone="success">Completed · काम पूरा</Pill>
+                    <p className="small muted mt-3">
+                      Shabaash! Aapne yeh kaam poora kar liya hai.
+                    </p>
+                  </>
+                )}
+                {job.status === "cancelled" && (
+                  <>
+                    <Pill tone="neutral">Job cancelled</Pill>
+                    <p className="small muted mt-3">The employer cancelled this job.</p>
+                  </>
                 )}
               </>
             ) : app ? (
               <>
-                <Pill tone={app.status === "accepted" ? "success" : "warm"}>
+                <Pill tone={app.status === "accepted" || app.status === "completed" ? "success" : app.status === "rejected" ? "neutral" : "warm"}>
                   Application {app.status}
                 </Pill>
                 <p className="small muted mt-3">
