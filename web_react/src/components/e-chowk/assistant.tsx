@@ -2,7 +2,9 @@ import { useEffect, useRef, useState } from "react";
 import { Link } from "@tanstack/react-router";
 import {
   Mic,
+  MicOff,
   Phone,
+  PhoneOff,
   MessageCircle,
   ArrowRight,
   BriefcaseBusiness,
@@ -54,6 +56,130 @@ export function VoiceExperience() {
   const [isProcessing, setIsProcessing] = useState(false);
   const [transcript, setTranscript] = useState("");
   const [typedInput, setTypedInput] = useState("");
+  const [callState, setCallState] = useState<"idle" | "ringing" | "connected" | "ended">("idle");
+  const [callSeconds, setCallSeconds] = useState(0);
+  const [isMuted, setIsMuted] = useState(false);
+  const [speakerOn, setSpeakerOn] = useState(true);
+  const [lastAiReply, setLastAiReply] = useState("");
+  const callStateRef = useRef(callState);
+  const isMutedRef = useRef(isMuted);
+  const speakerOnRef = useRef(speakerOn);
+  const ringTimerRef = useRef<number | null>(null);
+  const audioCtxRef = useRef<AudioContext | null>(null);
+  const finalTranscriptRef = useRef("");
+
+  useEffect(() => {
+    callStateRef.current = callState;
+  }, [callState]);
+  useEffect(() => {
+    isMutedRef.current = isMuted;
+  }, [isMuted]);
+  useEffect(() => {
+    speakerOnRef.current = speakerOn;
+  }, [speakerOn]);
+
+  useEffect(() => {
+    if (callState !== "connected") return;
+    const id = window.setInterval(() => setCallSeconds((s) => s + 1), 1000);
+    return () => window.clearInterval(id);
+  }, [callState]);
+
+  const formatTimer = (secs: number) => {
+    const m = Math.floor(secs / 60).toString().padStart(2, "0");
+    const s = (secs % 60).toString().padStart(2, "0");
+    return `${m}:${s}`;
+  };
+
+  const stopRingtone = () => {
+    if (ringTimerRef.current) {
+      window.clearTimeout(ringTimerRef.current);
+      ringTimerRef.current = null;
+    }
+    if (audioCtxRef.current) {
+      void audioCtxRef.current.close().catch(() => null);
+      audioCtxRef.current = null;
+    }
+  };
+
+  const playGentleRing = () => {
+    if (typeof window === "undefined") return;
+    try {
+      const AC =
+        window.AudioContext ||
+        (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
+      if (!AC) return;
+      const ctx = new AC();
+      audioCtxRef.current = ctx;
+      const gain = ctx.createGain();
+      gain.gain.value = 0.04;
+      gain.connect(ctx.destination);
+      const osc1 = ctx.createOscillator();
+      const osc2 = ctx.createOscillator();
+      osc1.frequency.value = 440;
+      osc2.frequency.value = 480;
+      osc1.connect(gain);
+      osc2.connect(gain);
+      osc1.start();
+      osc2.start();
+      osc1.stop(ctx.currentTime + 0.9);
+      osc2.stop(ctx.currentTime + 0.9);
+    } catch {
+      // Browser may block autoplay before gesture
+    }
+  };
+
+  const startMicSafe = () => {
+    if (isMutedRef.current || !recognitionRef.current) return;
+    try {
+      finalTranscriptRef.current = "";
+      recognitionRef.current.start();
+    } catch {
+      // already started
+    }
+  };
+
+  const startAiCall = () => {
+    stopSpeaking();
+    stopRingtone();
+    setCallSeconds(0);
+    setIsMuted(false);
+    setTranscript("");
+    setCallState("ringing");
+    playGentleRing();
+    ringTimerRef.current = window.setTimeout(() => {
+      stopRingtone();
+      setCallState("connected");
+      const greeting = live
+        ? `Namaste ${currentUser?.full_name ? currentUser.full_name.split(" ")[0] : ""}! E-Chowk mein aapka swagat hai. Bataiye, kya aap kaam dhoondh rahe hain ya kaamgar rakhna chahte hain?`
+        : "Namaste! E-Chowk helpline mein aapka swagat hai. Apna naam, kaam aur shahar batayein, main aapka registration karne mein madad karunga.";
+      setLastAiReply(greeting);
+      setHistory((prev) => [
+        ...prev,
+        {
+          id: crypto.randomUUID(),
+          role: "assistant",
+          text: greeting,
+          time: new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }),
+        },
+      ]);
+      speak(greeting, true);
+    }, 1800);
+  };
+
+  const endAiCall = () => {
+    stopRingtone();
+    stopSpeaking();
+    if (recognitionRef.current) {
+      try {
+        recognitionRef.current.stop();
+      } catch {
+        // ignore
+      }
+    }
+    setIsListening(false);
+    setCallState("ended");
+    toast.success("Call ended · कॉल समाप्त हुई");
+  };
   const [history, setHistory] = useState<
     Array<{ id: string; role: "user" | "assistant"; text: string; time: string }>
   >([
@@ -92,19 +218,25 @@ export function VoiceExperience() {
         for (let i = 0; i < event.results.length; i++) {
           current += event.results[i][0].transcript;
         }
+        finalTranscriptRef.current = current;
         setTranscript(current);
       };
 
       // eslint-disable-next-line @typescript-eslint/no-explicit-any
       recognition.onerror = (event: any) => {
         setIsListening(false);
-        if (event.error !== "no-speech") {
+        if (event.error !== "no-speech" && event.error !== "aborted") {
           toast.error(`Microphone notice (${event.error}) · माइक में दिक्कत आई, नीचे लिख भी सकते हैं।`);
         }
       };
 
       recognition.onend = () => {
         setIsListening(false);
+        const spoken = finalTranscriptRef.current.trim();
+        if (callStateRef.current === "connected" && spoken) {
+          finalTranscriptRef.current = "";
+          void handleSend(spoken);
+        }
       };
 
       recognitionRef.current = recognition;
@@ -113,6 +245,7 @@ export function VoiceExperience() {
     }
 
     return () => {
+      stopRingtone();
       if (recognitionRef.current) {
         try {
           recognitionRef.current.abort();
@@ -124,10 +257,20 @@ export function VoiceExperience() {
         window.speechSynthesis.cancel();
       }
     };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  const speak = (text: string) => {
-    if (typeof window === "undefined" || !("speechSynthesis" in window)) return;
+  const speak = (text: string, resumeMicAfter = false) => {
+    if (
+      !speakerOnRef.current ||
+      typeof window === "undefined" ||
+      !("speechSynthesis" in window)
+    ) {
+      if (resumeMicAfter && callStateRef.current === "connected") {
+        window.setTimeout(startMicSafe, 250);
+      }
+      return;
+    }
     window.speechSynthesis.cancel();
     const clean = text.replace(/[*#_~`]/g, "");
     const utterance = new SpeechSynthesisUtterance(clean);
@@ -141,8 +284,18 @@ export function VoiceExperience() {
     );
     if (hindiVoice) utterance.voice = hindiVoice;
     utterance.onstart = () => setIsSpeaking(true);
-    utterance.onend = () => setIsSpeaking(false);
-    utterance.onerror = () => setIsSpeaking(false);
+    utterance.onend = () => {
+      setIsSpeaking(false);
+      if (resumeMicAfter && callStateRef.current === "connected" && !isMutedRef.current) {
+        window.setTimeout(startMicSafe, 300);
+      }
+    };
+    utterance.onerror = () => {
+      setIsSpeaking(false);
+      if (resumeMicAfter && callStateRef.current === "connected" && !isMutedRef.current) {
+        window.setTimeout(startMicSafe, 300);
+      }
+    };
     window.speechSynthesis.speak(utterance);
   };
 
@@ -200,7 +353,8 @@ export function VoiceExperience() {
         time: new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }),
       };
       setHistory((prev) => [...prev, botMsg]);
-      speak(reply);
+      setLastAiReply(reply);
+      speak(reply, callStateRef.current === "connected");
     } catch {
       toast.error("AI Assistant request failed · कृपया दोबारा कोशिश करें।");
     } finally {
@@ -259,6 +413,158 @@ export function VoiceExperience() {
             )}
           </div>
         </div>
+
+        {/* ─── Real Phone-Call Style AI Helpline Card ─── */}
+        {callState === "idle" && (
+          <section className="mb-6 p-5 rounded-2xl border-2 border-emerald-500/30 bg-gradient-to-br from-emerald-50/80 via-card to-card shadow-sm flex flex-col sm:flex-row items-center justify-between gap-4">
+            <div className="flex items-center gap-4">
+              <div className="h-14 w-14 rounded-full bg-emerald-600 text-white flex items-center justify-center shadow-md shrink-0">
+                <Phone className="h-6 w-6" />
+              </div>
+              <div>
+                <div className="flex items-center gap-2 flex-wrap">
+                  <strong className="text-base">E-Chowk AI Helpline Call</strong>
+                  <Pill tone="success">₹0 Free · Live</Pill>
+                </div>
+                <p className="text-xs text-muted-foreground mt-1">
+                  बिल्कुल असली फ़ोन कॉल की तरह हिंदी में बात करें और Worker / Employer रजिस्टर करें।
+                </p>
+              </div>
+            </div>
+            <Button
+              size="lg"
+              onClick={startAiCall}
+              className="bg-emerald-600 hover:bg-emerald-700 text-white rounded-full px-6 shrink-0 w-full sm:w-auto"
+            >
+              <Phone className="h-4 w-4 mr-2" />
+              Call E-Chowk AI · अभी कॉल करें
+            </Button>
+          </section>
+        )}
+
+        {(callState === "ringing" || callState === "connected") && (
+          <section className="mb-6 rounded-3xl bg-slate-950 text-white p-6 sm:p-8 shadow-xl border border-slate-800 max-w-md mx-auto w-full text-center space-y-5">
+            <div className="flex items-center justify-between text-xs text-slate-400">
+              <span className="inline-flex items-center gap-1.5">
+                <span className="h-2 w-2 rounded-full bg-emerald-400 animate-pulse" />
+                E-Chowk Voice AI
+              </span>
+              <span className="font-mono">
+                {callState === "ringing" ? "Ringing…" : formatTimer(callSeconds)}
+              </span>
+            </div>
+
+            <div className="py-2 flex flex-col items-center gap-3">
+              <div
+                className={`h-24 w-24 rounded-full bg-gradient-to-br from-emerald-500 to-teal-600 flex items-center justify-center shadow-lg ${
+                  callState === "ringing" || isSpeaking || isListening
+                    ? "ring-8 ring-emerald-500/25 animate-pulse"
+                    : ""
+                }`}
+              >
+                <Phone className="h-10 w-10 text-white" />
+              </div>
+              <div>
+                <h2 className="text-xl font-bold text-white">E-Chowk AI Helpline</h2>
+                <p className="text-xs text-emerald-300 mt-1">
+                  {callState === "ringing"
+                    ? "कॉल लग रही है… Ringing"
+                    : isProcessing
+                      ? "सोच रहा हूँ… Processing"
+                      : isSpeaking
+                        ? "AI बोल रहा है… Speaking (Hindi)"
+                        : isMuted
+                          ? "माइक म्यूट है · Muted"
+                          : isListening
+                            ? "सुन रहा हूँ… बोलिए"
+                            : "कनेक्टेड · बोलने के लिए माइक दबाएं"}
+                </p>
+              </div>
+            </div>
+
+            {(transcript || lastAiReply) && (
+              <div className="rounded-xl bg-slate-900/90 border border-slate-800 p-3 text-left text-xs space-y-1.5 max-h-28 overflow-y-auto">
+                {transcript ? (
+                  <p className="text-emerald-300">
+                    <strong>आप:</strong> {transcript}
+                  </p>
+                ) : (
+                  <p className="text-slate-200">
+                    <strong>AI:</strong> {lastAiReply}
+                  </p>
+                )}
+              </div>
+            )}
+
+            <div className="flex items-center justify-center gap-5 pt-2">
+              <button
+                type="button"
+                aria-label={isMuted ? "Unmute microphone" : "Mute microphone"}
+                onClick={() => {
+                  const next = !isMuted;
+                  setIsMuted(next);
+                  if (next && recognitionRef.current) {
+                    try {
+                      recognitionRef.current.stop();
+                    } catch {
+                      // ignore
+                    }
+                  } else if (!next && callState === "connected" && !isSpeaking) {
+                    startMicSafe();
+                  }
+                }}
+                className={`h-14 w-14 rounded-full flex items-center justify-center transition-colors cursor-pointer ${
+                  isMuted ? "bg-amber-500 text-slate-950" : "bg-slate-800 hover:bg-slate-700 text-white"
+                }`}
+              >
+                {isMuted ? <MicOff className="h-6 w-6" /> : <Mic className="h-6 w-6" />}
+              </button>
+
+              <button
+                type="button"
+                aria-label="End call"
+                onClick={endAiCall}
+                className="h-16 w-16 rounded-full bg-red-600 hover:bg-red-700 text-white flex items-center justify-center shadow-lg transition-transform hover:scale-105 cursor-pointer"
+              >
+                <PhoneOff className="h-7 w-7" />
+              </button>
+
+              <button
+                type="button"
+                aria-label={speakerOn ? "Mute AI voice" : "Enable AI voice"}
+                onClick={() => {
+                  const next = !speakerOn;
+                  setSpeakerOn(next);
+                  if (!next) stopSpeaking();
+                }}
+                className={`h-14 w-14 rounded-full flex items-center justify-center transition-colors cursor-pointer ${
+                  !speakerOn ? "bg-amber-500 text-slate-950" : "bg-slate-800 hover:bg-slate-700 text-white"
+                }`}
+              >
+                {speakerOn ? <Volume2 className="h-6 w-6" /> : <VolumeX className="h-6 w-6" />}
+              </button>
+            </div>
+          </section>
+        )}
+
+        {callState === "ended" && (
+          <section className="mb-6 p-5 rounded-2xl border bg-card flex flex-col sm:flex-row items-center justify-between gap-4">
+            <div>
+              <strong className="text-sm">Call ended · कॉल समाप्त ({formatTimer(callSeconds)})</strong>
+              <p className="text-xs text-muted-foreground mt-0.5">
+                आपकी बातचीत नीचे ट्रांस्क्रिप्ट में सेव है।
+              </p>
+            </div>
+            <div className="flex items-center gap-2">
+              <Button size="sm" onClick={startAiCall} className="bg-emerald-600 hover:bg-emerald-700 text-white">
+                <Phone className="h-3.5 w-3.5 mr-1.5" /> Call again
+              </Button>
+              <Button asChild size="sm" variant="outline">
+                <Link to={role === "employer" ? "/employer" : "/worker"}>Dashboard</Link>
+              </Button>
+            </div>
+          </section>
+        )}
 
         <div className="voice-main">
           <span className="section-kicker justify-center">

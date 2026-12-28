@@ -273,6 +273,156 @@ export class VoiceController {
     return this.handleVoiceRespond(req, res);
   }
 
+  // ─── EXOTEL INDIAN VIRTUAL NUMBER WEBHOOKS (Ready for Udyam + KYC) ───
+  @Get('exotel/status')
+  exotelStatus() {
+    const baseUrl = (process.env.PUBLIC_BASE_URL || 'https://api.15-207-205-202.sslip.io').replace(/\/$/, '');
+    const configured = Boolean(process.env.EXOTEL_SID && process.env.EXOTEL_API_KEY);
+    return {
+      success: true,
+      provider: 'exotel',
+      configured,
+      webhooks: {
+        incoming: `${baseUrl}/voice/exotel/incoming`,
+        respond: `${baseUrl}/voice/exotel/respond`,
+      },
+      forwarding: {
+        enable: '*21*<exotel-number>#',
+        disable: '#21#',
+      },
+    };
+  }
+
+  @All('exotel/incoming')
+  async exotelIncoming(@Req() req: any, @Res() res: any) {
+    const callSid = String(req.body?.CallSid || req.query?.CallSid || '');
+    const rawFrom = String(req.body?.CallFrom || req.body?.From || req.query?.CallFrom || req.query?.From || '');
+    const rawDigits = String(req.body?.digits || req.query?.digits || '').replace(/"/g, '').trim();
+    const phone = this.normalizePhone(rawFrom);
+
+    if (phone) {
+      let user = await this.userRepository.findOne({ where: { phone_number: phone } });
+      if (!user) {
+        const initialRole = rawDigits === '2' ? 'employer' : 'worker';
+        user = await this.userRepository.save(
+          this.userRepository.create({
+            phone_number: phone,
+            role: initialRole,
+            registration_source: 'voice',
+            is_available: true,
+          }),
+        );
+      } else if (rawDigits === '1' || rawDigits === '2') {
+        if (user.role !== 'admin') {
+          user.role = rawDigits === '2' ? 'employer' : 'worker';
+          await this.userRepository.save(user);
+        }
+      }
+
+      try {
+        await this.voiceSessions.save(
+          this.voiceSessions.create({
+            user_id: user.id,
+            provider: 'exotel',
+            provider_call_id: callSid || null,
+            direction: String(req.body?.Direction || req.query?.Direction || 'inbound'),
+            status: 'active',
+            language: 'hi-IN',
+            started_at: new Date(),
+          }),
+        );
+      } catch (e: any) {
+        console.error('[Exotel VoiceSession Create Error]', e?.message || e);
+      }
+    }
+
+    const greeting =
+      rawDigits === '2'
+        ? 'Namaste! E-Chowk Employer helpline mein aapka swagat hai. Aapko kaunsa kaamgar aur kis shahar mein chahiye?'
+        : rawDigits === '1'
+          ? 'Namaste! E-Chowk Worker helpline mein aapka swagat hai. Kripya apna naam, kaam aur shahar batayein.'
+          : 'Namaste! E-Chowk mein aapka swagat hai. Kaam dhoondhne ke liye 1 dabayein, kaamgar rakhne ke liye 2 dabayein.';
+
+    return res.status(200).json({
+      success: true,
+      provider: 'exotel',
+      callSid,
+      phone,
+      reply: greeting,
+    });
+  }
+
+  @All('exotel/respond')
+  async exotelRespond(@Req() req: any, @Res() res: any) {
+    const callSid = String(req.body?.CallSid || req.query?.CallSid || '');
+    const rawFrom = String(req.body?.CallFrom || req.body?.From || req.query?.CallFrom || req.query?.From || '');
+    const digits = String(req.body?.digits || req.query?.digits || '').replace(/"/g, '').trim();
+    const speech = String(
+      req.body?.SpeechResult ||
+        req.query?.SpeechResult ||
+        req.body?.RecordingText ||
+        req.query?.RecordingText ||
+        '',
+    ).trim();
+    const phone = this.normalizePhone(rawFrom);
+
+    if (!phone) {
+      return res.status(400).json({ success: false, reply: 'Caller number missing.' });
+    }
+
+    const inputText =
+      speech ||
+      (digits === '1'
+        ? 'Mujhe kaam chahiye, main worker hoon.'
+        : digits === '2'
+          ? 'Mujhe kaamgar chahiye, main employer hoon.'
+          : '');
+
+    if (!inputText) {
+      return res.status(200).json({
+        success: true,
+        provider: 'exotel',
+        callSid,
+        phone,
+        reply: 'Maaf kijiye, mujhe sunai nahi diya. Kripya dobara batayein.',
+      });
+    }
+
+    try {
+      const result = await this.agent.chatForPhone(phone, inputText);
+      if (callSid) {
+        try {
+          const session = await this.voiceSessions.findOne({
+            where: { provider: 'exotel', provider_call_id: callSid },
+          });
+          if (session) {
+            const transcript = Array.isArray(session.transcript) ? session.transcript : [];
+            transcript.push({ role: 'user', content: inputText, at: new Date().toISOString() });
+            transcript.push({ role: 'assistant', content: result.reply || '', at: new Date().toISOString() });
+            session.transcript = transcript.slice(-40);
+            await this.voiceSessions.save(session);
+          }
+        } catch (e: any) {
+          console.error('[Exotel Transcript Error]', e?.message || e);
+        }
+      }
+      return res.status(200).json({
+        success: true,
+        provider: 'exotel',
+        callSid,
+        phone,
+        reply: result.reply || 'Ji, batayein.',
+      });
+    } catch (error: any) {
+      console.error('[Exotel Agent Error]', error?.message || error);
+      return res.status(200).json({
+        success: false,
+        provider: 'exotel',
+        reply: 'Maaf kijiye, technical dikkat aa gayi hai. Kripya thodi der baad dobara call karein.',
+      });
+    }
+  }
+
   // Database Save Logic
   async saveWorkerToDatabase(phone: string, data: { name: string, skill: string, city: string }) {
     try {
