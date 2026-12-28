@@ -565,7 +565,7 @@ export function Profile() {
         setForm((prev) => ({ ...prev, avatar_url: dataUrl }));
       }
     } catch (err) {
-      toast.error(err instanceof Error ? err.message : "Could not process image.");
+      toast.error(err instanceof Error ? err.message : "Could not process image · फ़ोटो प्रोसेस नहीं हो सकी।");
     } finally {
       setUploadingPhoto(false);
       if (fileInputRef.current) fileInputRef.current.value = "";
@@ -760,7 +760,7 @@ export function Profile() {
                   checked={prefs[p.key]}
                   onCheckedChange={(checked: boolean) => {
                     setPrefs((prev) => ({ ...prev, [p.key]: checked }));
-                    toast.success("Preference updated");
+                    toast.success("Preference updated · सेटिंग सेव हो गई");
                   }}
                 />
               </div>
@@ -881,7 +881,7 @@ export function Profile() {
               if (savingProfile) return;
               const digits = form.phone.replace(/\D/g, "");
               if (digits && digits.length < 10) {
-                toast.error("Please enter a valid 10-digit mobile number");
+                toast.error("Please enter a valid 10-digit mobile number · सही 10-अंकों का मोबाइल नंबर डालें");
                 return;
               }
               setSavingProfile(true);
@@ -1060,7 +1060,7 @@ export function Notifications() {
             className="button-large"
             onClick={() => {
               markRead();
-              toast.success("All notifications marked read");
+              toast.success("All notifications marked read · सभी सूचनाएं पढ़ी गईं");
             }}
           >
             <Check />

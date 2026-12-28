@@ -151,7 +151,7 @@ function useDemoState() {
       }
     } else {
       setRole(targetRole);
-      toast.success("Role switched");
+      toast.success("Role switched · भूमिका बदली गई");
     }
   }
 
@@ -251,12 +251,12 @@ function useDemoState() {
         return false;
       }
     }
-    toast.error("Please sign in first to update your profile.");
+    toast.error("Please sign in first to update your profile · प्रोफाइल अपडेट करने के लिए लॉगिन करें।");
     return false;
   }
   async function apply(job: Job) {
     if (live) {
-      if (liveRole !== "worker") return void toast.error("Only a worker account can apply.");
+      if (liveRole !== "worker") return void toast.error("Only a worker account can apply · सिर्फ़ कारीगर अकाउंट ही आवेदन कर सकता है।");
       try {
         await api.apply(job.id);
         toast.success("Application sent · आवेदन भेज दिया");
@@ -266,7 +266,7 @@ function useDemoState() {
       }
       return;
     }
-    toast.error("Please sign in first to apply for jobs.");
+    toast.error("Please sign in first to apply for jobs · आवेदन करने के लिए पहले लॉगिन करें।");
     return;
   }
   async function createJob(
@@ -304,7 +304,7 @@ function useDemoState() {
       },
       ...prev,
     ]);
-    toast.success("Job published in demo · काम पोस्ट हो गया");
+    toast.success("Job published · काम पोस्ट हो गया");
     return id;
   }
   async function reviewApplication(id: string, status: JobApplication["status"]) {
@@ -325,7 +325,7 @@ function useDemoState() {
     setApplications((prev) => prev.map((a) => (a.id === id ? { ...a, status } : a)));
     if (status === "accepted")
       setJobs((prev) => prev.map((j) => (j.id === app.job_id ? { ...j, status: "assigned" } : j)));
-    toast.success(`Application ${status} in demo`);
+    toast.success(`Application ${status} · आवेदन अपडेट हो गया`);
   }
   function markRead(id?: string) {
     if (live) {
@@ -372,7 +372,7 @@ function useDemoState() {
           const updated = await api.cancelJob(id);
           setLiveJobs((prev) => (prev ?? []).map((j) => (j.id === id ? updated : j)));
         } else {
-          toast.info("This job transition is not available from the current web action.");
+          toast.info("This job action is not available here · यह विकल्प अभी उपलब्ध नहीं है।");
           return;
         }
         await refresh();
@@ -383,7 +383,7 @@ function useDemoState() {
       return;
     }
     setJobs((prev) => prev.map((j) => (j.id === id ? { ...j, status } : j)));
-    toast.success(`Job ${status.replace("_", " ")} · demo updated`);
+    toast.success(`Job ${status.replace("_", " ")} · स्थिति अपडेट हो गई`);
   }
   return {
     role: effectiveRole,

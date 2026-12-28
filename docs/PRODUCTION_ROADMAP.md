@@ -77,8 +77,8 @@
   - `HistoryPage` (Digital Khata) से सारा डेमो डेटा हटाकर लाइव `/payments` व `/trust/users/:userId` से जोड़ा + सभी empty states पूरे किए।
   - Worker व Employer प्रोफ़ाइल में **Mobile / Contact Number**, **Bio**, **Experience**, और **Profile Photo Upload** (`256×256` compressed) जोड़ा।
   - Worker/Employer वर्कस्पेस रोल isolation और मोबाइल-फ़्रेंडली हीरो auto-redirect ठीक किया।
-- [ ] **P1.5 — Full Hindi + English Language Consistency:**
-  - हर स्क्रीन पर यूज़र-फ़्रेंडली हिंदी/English लेबल्स और स्पष्ट error toasts (कोई अंग्रेज़ी तकनीकी एरर यूज़र को न दिखे)।
+- [x] **P1.5 — Full Hindi + English Language Consistency:**
+  - `store.tsx`, `account.tsx`, `assistant.tsx`, `create-job.tsx`, और `marketplace.tsx` के सभी toast व error messages bilingual (Hindi + English) किए और बचे हुए `"demo"` संदेश हटाए।
 
 ---
 

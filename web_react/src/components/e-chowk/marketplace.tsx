@@ -431,7 +431,7 @@ export function FindWork() {
             if (live) await refresh();
             setTimeout(() => {
               setLoading(false);
-              toast.success("Job list refreshed");
+              toast.success("Job list refreshed · काम की सूची अपडेट हो गई");
             }, 500);
           }}
         >
@@ -1401,12 +1401,12 @@ function CompletionActions({
 
   const handleRecordPayment = async () => {
     if (!job.assigned_worker_id) {
-      toast.error("Assigned worker details missing");
+      toast.error("Assigned worker details missing · कारीगर की जानकारी उपलब्ध नहीं है");
       return;
     }
     const amt = Number(payAmount);
     if (!Number.isFinite(amt) || amt <= 0) {
-      toast.error("Please enter a valid payment amount");
+      toast.error("Please enter a valid payment amount · सही राशि दर्ज करें");
       return;
     }
     setPayBusy(true);
@@ -1425,7 +1425,7 @@ function CompletionActions({
       });
       toast.success("Payment recorded · भुगतान दर्ज हो गया");
     } catch (err) {
-      toast.error(err instanceof ApiError ? err.message : "Could not record payment");
+      toast.error(err instanceof ApiError ? err.message : "Could not record payment · भुगतान दर्ज नहीं हो सका");
     } finally {
       setPayBusy(false);
     }
@@ -1444,7 +1444,7 @@ function CompletionActions({
       });
       toast.success("Payment confirmed as paid · भुगतान पूर्ण!");
     } catch (err) {
-      toast.error(err instanceof ApiError ? err.message : "Could not confirm payment");
+      toast.error(err instanceof ApiError ? err.message : "Could not confirm payment · भुगतान कन्फ़र्म नहीं हो सका");
     } finally {
       setPayBusy(false);
     }
@@ -1461,7 +1461,7 @@ function CompletionActions({
       const msg = err instanceof ApiError ? err.message : "Could not submit rating";
       if (msg.toLowerCase().includes("already rated")) {
         setRatedDone(true);
-        toast.info("You have already rated this job.");
+        toast.info("You have already rated this job · आप इस काम को पहले ही रेटिंग दे चुके हैं।");
       } else {
         toast.error(msg);
       }

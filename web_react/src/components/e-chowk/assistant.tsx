@@ -99,7 +99,7 @@ export function VoiceExperience() {
       recognition.onerror = (event: any) => {
         setIsListening(false);
         if (event.error !== "no-speech") {
-          toast.error(`Microphone notice: ${event.error}. You can also type below.`);
+          toast.error(`Microphone notice (${event.error}) · माइक में दिक्कत आई, नीचे लिख भी सकते हैं।`);
         }
       };
 
@@ -202,7 +202,7 @@ export function VoiceExperience() {
       setHistory((prev) => [...prev, botMsg]);
       speak(reply);
     } catch {
-      toast.error("AI Assistant request failed. Please try again.");
+      toast.error("AI Assistant request failed · कृपया दोबारा कोशिश करें।");
     } finally {
       setIsProcessing(false);
     }
@@ -228,10 +228,10 @@ export function VoiceExperience() {
         try {
           recognitionRef.current.start();
         } catch {
-          toast.info("Microphone ready. Speak clearly into your mic.");
+          toast.info("Microphone ready · माइक तैयार है, साफ़ बोलें।");
         }
       } else {
-        toast.info("Browser speech recognition not detected. You can type in Hindi/English below!");
+        toast.info("Voice input unavailable · नीचे हिंदी या अंग्रेज़ी में लिखें।");
       }
     }
   };
@@ -490,7 +490,7 @@ export function Assistant() {
       }
     } catch {
       if (mounted.current)
-        toast.error("The assistant could not complete this request. Please try again.");
+        toast.error("Could not complete request · कृपया दोबारा कोशिश करें।");
     } finally {
       if (mounted.current) {
         setStatus("ready");

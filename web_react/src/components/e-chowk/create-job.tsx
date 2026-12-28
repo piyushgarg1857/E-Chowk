@@ -52,7 +52,7 @@ export function CreateJob() {
           onSubmit={(e) => {
             e.preventDefault();
             if (new Date(form.start).getTime() <= Date.now()) {
-              toast.error("Start time must be in the future.");
+              toast.error("Start time must be in the future · शुरू होने का समय आगे का रखें।");
               return;
             }
             setReview(true);
@@ -239,11 +239,11 @@ export function CreateJob() {
                 }));
                 setBusy(false);
                 setAssist(false);
-                toast.success("Demo intent extracted. Review all fields before publishing.");
+                toast.success("Details extracted · विवरण भर दिए गए, कृपया जांच लें।");
               }, 1000);
             }}
           >
-            {busy ? "Understanding your request…" : "Fill draft fields (demo)"}
+            {busy ? "Understanding your request…" : "Fill draft fields · विवरण भरें"}
             <ArrowRight />
           </Button>
         </DialogContent>
@@ -288,8 +288,7 @@ export function CreateJob() {
               onClick={() => {
                 if (busy) return;
                 if (role !== "employer") {
-                  toast.error("Select Employer demo before publishing.");
-                  setRole("employer");
+                  toast.error("Only Employer accounts can post jobs · काम पोस्ट करने के लिए नियोक्ता अकाउंट से लॉगिन करें।");
                   return;
                 }
                 setBusy(true);
