@@ -380,11 +380,95 @@ export function VoiceExperience() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  const speak = (text: string, resumeMicAfter = false) => {
+  const [speakingMsgId, setSpeakingMsgId] = useState<string | null>(null);
+  const voicesRef = useRef<SpeechSynthesisVoice[]>([]);
+  const speechQueueRef = useRef<string[]>([]);
+  const speechSessionRef = useRef(0);
+  const chatBottomRef = useRef<HTMLDivElement | null>(null);
+
+  useEffect(() => {
+    if (typeof window === "undefined" || !("speechSynthesis" in window)) return;
+    const loadVoices = () => {
+      voicesRef.current = window.speechSynthesis.getVoices() || [];
+    };
+    loadVoices();
+    window.speechSynthesis.onvoiceschanged = loadVoices;
+    return () => {
+      window.speechSynthesis.onvoiceschanged = null;
+    };
+  }, []);
+
+  const prepareSpeechText = (raw: string) =>
+    raw
+      .replace(/```[\s\S]*?```/g, " ")
+      .replace(/[*#_~`>|]/g, " ")
+      .replace(/\[([^\]]+)\]\([^)]+\)/g, "$1")
+      .replace(/₹\s*(\d[\d,]*)/g, "$1 रुपये")
+      .replace(/[\u{1F300}-\u{1FAFF}\u{2600}-\u{27BF}]/gu, "")
+      .replace(/\s*\/\s*/g, " या ")
+      .replace(/\s+/g, " ")
+      .trim();
+
+  const splitSpeechChunks = (text: string): string[] => {
+    const cleaned = prepareSpeechText(text);
+    if (!cleaned) return [];
+    const rawParts = cleaned
+      .split(/(?<=[।.!?\n])\s+/)
+      .map((s) => s.trim())
+      .filter(Boolean);
+    const chunks: string[] = [];
+    for (const part of rawParts) {
+      if (part.length <= 140) {
+        chunks.push(part);
+      } else {
+        const words = part.split(" ");
+        let buf = "";
+        for (const w of words) {
+          if ((buf + " " + w).trim().length > 130) {
+            if (buf.trim()) chunks.push(buf.trim());
+            buf = w;
+          } else {
+            buf = (buf + " " + w).trim();
+          }
+        }
+        if (buf.trim()) chunks.push(buf.trim());
+      }
+    }
+    return chunks;
+  };
+
+  const pickBestVoice = (sampleText: string): SpeechSynthesisVoice | null => {
+    const voices = voicesRef.current.length
+      ? voicesRef.current
+      : typeof window !== "undefined" && "speechSynthesis" in window
+        ? window.speechSynthesis.getVoices()
+        : [];
+    if (!voices.length) return null;
+    const hasDevanagari = /[\u0900-\u097F]/.test(sampleText);
+    const preferred = [
+      (v: SpeechSynthesisVoice) => v.name.includes("Google हिन्दी"),
+      (v: SpeechSynthesisVoice) => v.name.toLowerCase().includes("swara"),
+      (v: SpeechSynthesisVoice) => v.name.toLowerCase().includes("madhur"),
+      (v: SpeechSynthesisVoice) => v.lang.toLowerCase() === "hi-in",
+      (v: SpeechSynthesisVoice) => v.lang.toLowerCase().startsWith("hi"),
+      (v: SpeechSynthesisVoice) => !hasDevanagari && v.lang.toLowerCase() === "en-in",
+      (v: SpeechSynthesisVoice) => v.lang.toLowerCase().includes("-in"),
+    ];
+    for (const test of preferred) {
+      const match = voices.find(test);
+      if (match) return match;
+    }
+    return voices[0] ?? null;
+  };
+
+  const speak = (text: string, resumeMicAfter = false, messageId?: string) => {
     if (speakFallbackTimerRef.current) {
       window.clearTimeout(speakFallbackTimerRef.current);
       speakFallbackTimerRef.current = null;
     }
+    const sessionToken = ++speechSessionRef.current;
+    speechQueueRef.current = [];
+
     if (
       !speakerOnRef.current ||
       typeof window === "undefined" ||
@@ -395,56 +479,105 @@ export function VoiceExperience() {
       }
       return;
     }
-    window.speechSynthesis.cancel();
-    const clean = text.replace(/[*#_~`]/g, "");
-    const utterance = new SpeechSynthesisUtterance(clean);
-    utterance.lang = "hi-IN";
-    const voices = window.speechSynthesis.getVoices();
-    const hindiVoice = voices.find(
-      (v) =>
-        v.lang.toLowerCase().includes("hi") ||
-        v.lang.toLowerCase().includes("in") ||
-        v.name.toLowerCase().includes("india"),
-    );
-    if (hindiVoice) utterance.voice = hindiVoice;
 
-    const finishSpeaking = () => {
+    const chunks = splitSpeechChunks(text);
+    if (!chunks.length) {
+      if (resumeMicAfter && callStateRef.current === "connected") {
+        scheduleMicResume(250);
+      }
+      return;
+    }
+
+    try {
+      window.speechSynthesis.cancel();
+    } catch {
+      // ignore
+    }
+
+    speechQueueRef.current = chunks;
+    const bestVoice = pickBestVoice(text);
+    isSpeakingRef.current = true;
+    setIsSpeaking(true);
+    setSpeakingMsgId(messageId ?? null);
+
+    const finishAll = () => {
+      if (speechSessionRef.current !== sessionToken) return;
       if (speakFallbackTimerRef.current) {
         window.clearTimeout(speakFallbackTimerRef.current);
         speakFallbackTimerRef.current = null;
       }
+      speechQueueRef.current = [];
       isSpeakingRef.current = false;
       setIsSpeaking(false);
+      setSpeakingMsgId(null);
       if (resumeMicAfter && callStateRef.current === "connected" && !isMutedRef.current) {
         scheduleMicResume(300);
       }
     };
 
-    utterance.onstart = () => {
-      isSpeakingRef.current = true;
-      setIsSpeaking(true);
+    const speakNext = () => {
+      if (speechSessionRef.current !== sessionToken) return;
+      const next = speechQueueRef.current.shift();
+      if (!next) {
+        finishAll();
+        return;
+      }
+      if (speakFallbackTimerRef.current) {
+        window.clearTimeout(speakFallbackTimerRef.current);
+      }
+      const utterance = new SpeechSynthesisUtterance(next);
+      const hasDevanagari = /[\u0900-\u097F]/.test(next);
+      utterance.lang = hasDevanagari ? "hi-IN" : bestVoice?.lang || "en-IN";
+      if (bestVoice) utterance.voice = bestVoice;
+      utterance.rate = 0.96;
+      utterance.pitch = 1.0;
+
+      let advanced = false;
+      const advance = () => {
+        if (advanced || speechSessionRef.current !== sessionToken) return;
+        advanced = true;
+        if (speakFallbackTimerRef.current) {
+          window.clearTimeout(speakFallbackTimerRef.current);
+          speakFallbackTimerRef.current = null;
+        }
+        window.setTimeout(speakNext, 60);
+      };
+
+      utterance.onend = advance;
+      utterance.onerror = advance;
+
+      // Safety fallback per chunk so Chrome never stalls silently
+      const chunkTimeout = Math.min(18000, Math.max(4000, next.length * 105));
+      speakFallbackTimerRef.current = window.setTimeout(advance, chunkTimeout);
+
+      try {
+        window.speechSynthesis.speak(utterance);
+      } catch {
+        advance();
+      }
     };
-    utterance.onend = finishSpeaking;
-    utterance.onerror = finishSpeaking;
 
-    // Chrome bug safety fallback: guarantee mic resumes even if onend never fires
-    if (resumeMicAfter) {
-      const approxMs = Math.min(18000, Math.max(4500, clean.length * 85));
-      speakFallbackTimerRef.current = window.setTimeout(finishSpeaking, approxMs);
-    }
-
-    try {
-      window.speechSynthesis.speak(utterance);
-    } catch {
-      finishSpeaking();
-    }
+    // Slight pause after cancel() fixes Chrome cutting off the very first word
+    window.setTimeout(speakNext, 80);
   };
 
   const stopSpeaking = () => {
-    if (typeof window !== "undefined" && "speechSynthesis" in window) {
-      window.speechSynthesis.cancel();
+    speechSessionRef.current += 1;
+    speechQueueRef.current = [];
+    if (speakFallbackTimerRef.current) {
+      window.clearTimeout(speakFallbackTimerRef.current);
+      speakFallbackTimerRef.current = null;
     }
+    if (typeof window !== "undefined" && "speechSynthesis" in window) {
+      try {
+        window.speechSynthesis.cancel();
+      } catch {
+        // ignore
+      }
+    }
+    isSpeakingRef.current = false;
     setIsSpeaking(false);
+    setSpeakingMsgId(null);
   };
 
   const handleSend = async (textToSend: string) => {
@@ -488,15 +621,16 @@ export function VoiceExperience() {
           "मैंने आपकी बात समझ ली है। कृपया अपने वर्कस्पेस में चेक करें।";
       }
 
+      const botId = crypto.randomUUID();
       const botMsg = {
-        id: crypto.randomUUID(),
+        id: botId,
         role: "assistant" as const,
         text: reply,
         time: new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }),
       };
       setHistory((prev) => [...prev, botMsg]);
       setLastAiReply(reply);
-      speak(reply, callStateRef.current === "connected");
+      speak(reply, callStateRef.current === "connected", botId);
     } catch {
       toast.error("AI Assistant request failed · कृपया दोबारा कोशिश करें।");
     } finally {
@@ -523,16 +657,24 @@ export function VoiceExperience() {
       stopSpeaking();
       setTranscript("");
       if (recognitionRef.current) {
-        try {
-          recognitionRef.current.start();
-        } catch {
-          toast.info("Microphone ready · माइक तैयार है, साफ़ बोलें।");
-        }
+        void requestMicPermission().then((ok) => {
+          if (!ok) return;
+          try {
+            finalTranscriptRef.current = "";
+            recognitionRef.current.start();
+          } catch {
+            toast.info("Microphone ready · माइक तैयार है, साफ़ बोलें।");
+          }
+        });
       } else {
         toast.info("Voice input unavailable · नीचे हिंदी या अंग्रेज़ी में लिखें।");
       }
     }
   };
+
+  useEffect(() => {
+    chatBottomRef.current?.scrollIntoView({ behavior: "smooth", block: "end" });
+  }, [history, isProcessing, transcript]);
 
   const presets = [
     "मेरा नाम राहुल है, मैं जयपुर में बढ़ई हूँ और ₹850 रोज़ लेता हूँ",
@@ -731,131 +873,40 @@ export function VoiceExperience() {
           </section>
         )}
 
-        <div className="voice-main">
-          <span className="section-kicker justify-center">
-            <Languages className="h-4 w-4" />
-            HINDI-FIRST VOICE ASSISTANT · बोलकर काम करें
-          </span>
-          <h1>
-            Live Voice AI<span className="bilingual-subtext">अपनी बात बोलिए, ई-चौक समझेगा</span>
-          </h1>
-          <p>
-            {isListening
-              ? "सुन रहा हूँ… अपनी बात बोलिए (Finish speaking to send)"
-              : isProcessing
-                ? "AI समझ रहा है और आपके काम को अपडेट कर रहा है…"
-                : isSpeaking
-                  ? "AI बोल रहा है… सुनिए"
-                  : "माइक दबाकर बोलिए या नीचे लिखकर अपना काम करवाइए"}
-          </p>
-
-          <Button
-            aria-label={isListening ? "Stop listening and send" : "Start speaking"}
-            onClick={toggleListen}
-            disabled={isProcessing}
-            className={`mic-button ${isListening ? "listening" : ""} ${isSpeaking ? "speaking animate-pulse" : ""}`}
-          >
-            {isListening ? <Square className="h-6 w-6" /> : isSpeaking ? <Volume2 className="h-6 w-6" /> : <Mic className="h-6 w-6" />}
-          </Button>
-
-          <div
-            className={`voice-wave ${isListening || isSpeaking ? "listening" : ""}`}
-            aria-hidden="true"
-          >
-            {Array.from({ length: 19 }, (_, i) => (
-              <span key={i} />
-            ))}
-          </div>
-
-          <strong className="block small text-success" aria-live="polite">
-            {isListening
-              ? "Listening… बोलिए (समाप्त करने के लिए फिर से क्लिक करें)"
-              : isProcessing
-                ? "Processing with Groq Llama 3.3 70B AI…"
-                : isSpeaking
-                  ? "Speaking reply in Hindi…"
-                  : "Tap mic to speak · माइक दबाकर बोलें"}
-          </strong>
-
-          {transcript && (
-            <div className="mt-3 p-3 bg-muted/60 border rounded-xl text-sm font-medium text-foreground max-w-lg mx-auto">
-              <span className="text-muted-foreground text-xs block mb-1">आप बोल रहे हैं:</span>
-              “{transcript}”
-              <div className="mt-2 flex justify-center gap-2">
-                <Button size="sm" onClick={() => void handleSend(transcript)} disabled={isProcessing}>
-                  Send this <ArrowRight className="h-3.5 w-3.5 ml-1" />
-                </Button>
-                <Button size="sm" variant="ghost" onClick={() => setTranscript("")}>
-                  Clear
-                </Button>
+        {/* ─── Gemini-Style Scrollable Chat + Sticky Bottom Mic Bar ─── */}
+        <section className="flex flex-col rounded-3xl border bg-card shadow-sm overflow-hidden min-h-[58vh] max-h-[72vh]">
+          {/* Top bar inside chat */}
+          <div className="flex items-center justify-between gap-3 px-4 py-3 border-b bg-muted/30 shrink-0">
+            <div className="flex items-center gap-2.5 min-w-0">
+              <span className="h-8 w-8 rounded-full bg-primary/10 text-primary flex items-center justify-center shrink-0">
+                <Sparkles className="h-4 w-4" />
+              </span>
+              <div className="min-w-0">
+                <div className="font-semibold text-sm truncate">E-Chowk Gemini Voice AI</div>
+                <div className="text-[11px] text-muted-foreground truncate">
+                  {isListening
+                    ? "Listening… सुन रहा हूँ, बोलिए"
+                    : isProcessing
+                      ? "Thinking… जवाब तैयार हो रहा है"
+                      : isSpeaking
+                        ? "Speaking… हिंदी में बोल रहा हूँ"
+                        : "Real-Time Sync · Hindi & Hinglish"}
+                </div>
               </div>
             </div>
-          )}
-
-          {isSpeaking && (
-            <div className="mt-2">
-              <Button size="sm" variant="outline" onClick={stopSpeaking} className="text-xs">
-                <VolumeX className="h-3.5 w-3.5 mr-1" />
-                Mute Voice / आवाज़ रोकें
-              </Button>
-            </div>
-          )}
-
-          {/* Quick presets */}
-          <div className="mt-5 max-w-xl mx-auto">
-            <span className="text-xs text-muted-foreground block mb-2">
-              💡 Example commands · आप ऐसा बोल सकते हैं:
-            </span>
-            <div className="flex flex-wrap gap-1.5 justify-center">
-              {presets.map((preset, idx) => (
-                <button
-                  key={idx}
-                  type="button"
-                  disabled={isProcessing}
-                  onClick={() => void handleSend(preset)}
-                  className="text-xs bg-card hover:bg-accent border px-2.5 py-1.5 rounded-lg text-left transition-colors cursor-pointer"
-                >
-                  “{preset}”
-                </button>
-              ))}
-            </div>
-          </div>
-
-          {/* Fallback Text Input */}
-          <div className="mt-6 max-w-lg mx-auto w-full">
-            <form
-              onSubmit={(e) => {
-                e.preventDefault();
-                if (typedInput.trim()) void handleSend(typedInput);
-              }}
-              className="flex items-center gap-2"
-            >
-              <input
-                type="text"
-                placeholder="यहाँ हिंदी या English में टाइप भी कर सकते हैं…"
-                value={typedInput}
-                onChange={(e) => setTypedInput(e.target.value)}
-                disabled={isProcessing}
-                className="input flex-1 text-sm py-2 px-3 rounded-xl border bg-background"
-              />
-              <Button type="submit" size="sm" disabled={isProcessing || !typedInput.trim()}>
-                <Send className="h-4 w-4 mr-1" />
-                Send
-              </Button>
-            </form>
-          </div>
-        </div>
-
-        {/* Live Conversation Transcript */}
-        <section className="panel mt-6">
-          <div className="panel-title">
-            <h3>Voice conversation · बातचीत का इतिहास</h3>
-            <div className="flex items-center gap-2">
-              <Pill tone="success">Real-Time Sync</Pill>
+            <div className="flex items-center gap-1.5 shrink-0">
+              {isSpeaking && (
+                <Button size="sm" variant="outline" onClick={stopSpeaking} className="h-8 text-xs">
+                  <VolumeX className="h-3.5 w-3.5 mr-1" />
+                  Stop
+                </Button>
+              )}
               <Button
                 variant="ghost"
                 size="sm"
+                className="h-8 text-xs"
                 onClick={() => {
+                  stopSpeaking();
                   setHistory([
                     {
                       id: "initial",
@@ -865,47 +916,168 @@ export function VoiceExperience() {
                     },
                   ]);
                 }}
-                className="text-xs"
               >
                 Clear
               </Button>
             </div>
           </div>
 
-          <div className="voice-transcript">
+          {/* Scrollable Messages Area */}
+          <div className="flex-1 overflow-y-auto px-4 py-4 space-y-4">
             {history.map((msg) => (
-              <div key={msg.id} className="transcript-line">
-                <span className={`avatar ${msg.role === "assistant" ? "tone-1" : ""}`}>
+              <div
+                key={msg.id}
+                className={`flex items-start gap-2.5 ${
+                  msg.role === "user" ? "flex-row-reverse" : "flex-row"
+                }`}
+              >
+                <span
+                  className={`h-8 w-8 rounded-full flex items-center justify-center text-[11px] font-bold shrink-0 ${
+                    msg.role === "assistant"
+                      ? "bg-primary/10 text-primary"
+                      : "bg-slate-800 text-white"
+                  }`}
+                >
                   {msg.role === "assistant" ? <Sparkles className="h-4 w-4" /> : "ME"}
                 </span>
-                <div className="flex-1">
-                  <div className="flex items-center justify-between">
-                    <strong>{msg.role === "assistant" ? "E-CHOWK AI" : "YOU"}</strong>
-                    <span className="text-[11px] text-muted-foreground">{msg.time}</span>
+                <div
+                  className={`max-w-[82%] rounded-2xl px-4 py-2.5 text-sm leading-relaxed shadow-xs ${
+                    msg.role === "user"
+                      ? "bg-primary text-primary-foreground rounded-tr-sm"
+                      : "bg-muted/70 text-foreground border rounded-tl-sm"
+                  }`}
+                >
+                  <p className="whitespace-pre-wrap">{msg.text}</p>
+                  <div
+                    className={`flex items-center justify-between gap-3 mt-1.5 text-[11px] ${
+                      msg.role === "user" ? "text-primary-foreground/75" : "text-muted-foreground"
+                    }`}
+                  >
+                    <span>{msg.time}</span>
+                    {msg.role === "assistant" && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          if (speakingMsgId === msg.id) stopSpeaking();
+                          else speak(msg.text, false, msg.id);
+                        }}
+                        className="inline-flex items-center gap-1 font-medium text-primary hover:underline cursor-pointer"
+                      >
+                        {speakingMsgId === msg.id ? (
+                          <>
+                            <VolumeX className="h-3.5 w-3.5" /> Stop
+                          </>
+                        ) : (
+                          <>
+                            <Volume2 className="h-3.5 w-3.5" /> Read aloud
+                          </>
+                        )}
+                      </button>
+                    )}
                   </div>
-                  <p className="mt-1 text-sm">{msg.text}</p>
-                  {msg.role === "assistant" && (
-                    <Button
-                      variant="ghost"
-                      size="sm"
-                      className="text-xs mt-1 h-7 px-2"
-                      onClick={() => speak(msg.text)}
-                    >
-                      <Volume2 className="h-3.5 w-3.5 mr-1" />
-                      Listen again
-                    </Button>
-                  )}
                 </div>
               </div>
             ))}
+
+            {isProcessing && (
+              <div className="flex items-center gap-2.5">
+                <span className="h-8 w-8 rounded-full bg-primary/10 text-primary flex items-center justify-center">
+                  <Sparkles className="h-4 w-4 animate-pulse" />
+                </span>
+                <div className="rounded-2xl bg-muted/70 border px-4 py-2.5 text-sm text-muted-foreground">
+                  सोच रहा हूँ… Gemini Flash AI
+                </div>
+              </div>
+            )}
+
+            {/* Quick presets shown when chat is fresh */}
+            {history.length <= 1 && (
+              <div className="pt-2">
+                <span className="text-xs text-muted-foreground block mb-2">
+                  आप ऐसा बोल या लिख सकते हैं:
+                </span>
+                <div className="flex flex-wrap gap-2">
+                  {presets.map((preset, idx) => (
+                    <button
+                      key={idx}
+                      type="button"
+                      disabled={isProcessing}
+                      onClick={() => void handleSend(preset)}
+                      className="text-xs bg-background hover:bg-accent border px-3 py-2 rounded-xl text-left transition-colors cursor-pointer"
+                    >
+                      “{preset}”
+                    </button>
+                  ))}
+                </div>
+              </div>
+            )}
+
+            <div ref={chatBottomRef} />
           </div>
 
-          <hr className="rule" />
-          <div className="flex-row small muted">
-            <ShieldCheck className="h-4 w-4 text-success" />
-            <span>
-              Voice/Text input → Llama 3.3 70B AI intent parsing → backend tools (update profile, post job, find matches) → Hindi speech reply.
-            </span>
+          {/* Live transcript floating bar when speaking */}
+          {transcript && (
+            <div className="mx-3 mb-2 px-3.5 py-2 rounded-xl bg-emerald-500/10 border border-emerald-500/30 flex items-center justify-between gap-2 text-xs">
+              <span className="text-foreground truncate">
+                <strong className="text-emerald-700 mr-1">सुन रहा हूँ:</strong> “{transcript}”
+              </span>
+              <Button
+                size="sm"
+                className="h-7 text-xs shrink-0"
+                disabled={isProcessing}
+                onClick={() => void handleSend(transcript)}
+              >
+                Send
+              </Button>
+            </div>
+          )}
+
+          {/* Bottom Gemini-style Composer Bar (Text + Big Mic + Send) */}
+          <div className="border-t bg-background p-3 shrink-0">
+            <form
+              onSubmit={(e) => {
+                e.preventDefault();
+                if (typedInput.trim()) void handleSend(typedInput);
+              }}
+              className="flex items-center gap-2"
+            >
+              <input
+                type="text"
+                placeholder="हिंदी या English में बोलें या लिखें…"
+                value={typedInput}
+                onChange={(e) => setTypedInput(e.target.value)}
+                disabled={isProcessing}
+                className="flex-1 h-12 rounded-full border bg-muted/40 px-4 text-sm focus:outline-none focus:ring-2 focus:ring-primary/40"
+              />
+              <button
+                type="button"
+                aria-label={isListening ? "Stop listening and send" : "Tap to speak"}
+                onClick={toggleListen}
+                disabled={isProcessing}
+                className={`h-12 w-12 rounded-full flex items-center justify-center shrink-0 transition-all shadow-md cursor-pointer ${
+                  isListening
+                    ? "bg-red-600 text-white ring-4 ring-red-500/30 animate-pulse"
+                    : "bg-emerald-600 hover:bg-emerald-700 text-white"
+                }`}
+              >
+                {isListening ? <Square className="h-5 w-5" /> : <Mic className="h-5 w-5" />}
+              </button>
+              <button
+                type="submit"
+                aria-label="Send message"
+                disabled={isProcessing || !typedInput.trim()}
+                className="h-12 w-12 rounded-full bg-primary text-primary-foreground flex items-center justify-center shrink-0 disabled:opacity-40 cursor-pointer"
+              >
+                <Send className="h-5 w-5" />
+              </button>
+            </form>
+            <div className="flex items-center justify-between mt-2 px-2 text-[11px] text-muted-foreground">
+              <span className="inline-flex items-center gap-1">
+                <ShieldCheck className="h-3.5 w-3.5 text-success" />
+                Powered by Gemini Flash AI · E-Chowk verified tools
+              </span>
+              <span className="hidden sm:inline">माइक दबाएं और बोलकर काम करवाएं</span>
+            </div>
           </div>
         </section>
 
