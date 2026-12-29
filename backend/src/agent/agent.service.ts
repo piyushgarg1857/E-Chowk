@@ -95,11 +95,18 @@ export class AgentService {
     });
   }
 
+  private cleanTextHistory(raw: ChatMessage[]): ChatMessage[] {
+    return raw
+      .filter((m) => (m.role === 'user' || m.role === 'assistant') && typeof m.content === 'string' && m.content.trim().length > 0 && !m.tool_calls?.length)
+      .map((m) => ({ role: m.role, content: m.content.trim() }))
+      .slice(-8);
+  }
+
   private async callLlm(history: ChatMessage[]) {
     const geminiKey = process.env.GEMINI_API_KEY?.trim();
     const groqKey = process.env.GROQ_API_KEY?.trim();
 
-    // Primary: Google Gemini 3.1 Flash Lite (fast ~2s, natural Hindi/Hinglish)
+    // Primary: Google Gemini Flash / Lite (fast natural Hindi/Hinglish)
     if (geminiKey) {
       const configuredModel = process.env.GEMINI_MODEL?.trim();
       const candidates = [
@@ -111,7 +118,7 @@ export class AgentService {
 
       for (const geminiModel of uniqueModels) {
         const controller = new AbortController();
-        const timer = setTimeout(() => controller.abort(), 9000);
+        const timer = setTimeout(() => controller.abort(), 5500);
         try {
           const res = await fetch('https://generativelanguage.googleapis.com/v1beta/openai/chat/completions', {
             method: 'POST',
@@ -140,26 +147,54 @@ export class AgentService {
           }
         } catch (err: any) {
           clearTimeout(timer);
-          console.warn(`[AgentService] Gemini (${geminiModel}) error:`, err?.name === 'AbortError' ? 'timeout (9s)' : (err?.message || err));
+          console.warn(`[AgentService] Gemini (${geminiModel}) error:`, err?.name === 'AbortError' ? 'timeout (5.5s)' : (err?.message || err));
         }
       }
     }
 
-    // Fallback: Groq (fast 70B model) with sanitized history (strips Google thought_signature)
+    // Fallback: Groq (ultra-fast inference) with sanitized messages
     if (groqKey) {
-      const groqModel = process.env.GROQ_AGENT_MODEL?.trim() || 'llama-3.3-70b-versatile';
-      const completion: any = await this.groq.chat.completions.create({
-        model: groqModel,
-        messages: this.sanitizeForGroq(history) as any,
-        tools: this.tools(),
-        tool_choice: 'auto',
-        temperature: 0.25,
-        max_tokens: 300,
-      });
-      return completion.choices?.[0]?.message;
+      const groqCandidates = [
+        process.env.GROQ_AGENT_MODEL?.trim(),
+        'llama-3.3-70b-versatile',
+        'openai/gpt-oss-20b',
+      ].filter((m): m is string => Boolean(m));
+      const sanitized = this.sanitizeForGroq(history);
+
+      for (const groqModel of [...new Set(groqCandidates)]) {
+        try {
+          const completion: any = await this.groq.chat.completions.create({
+            model: groqModel,
+            messages: sanitized as any,
+            tools: this.tools(),
+            tool_choice: 'auto',
+            temperature: 0.25,
+            max_tokens: 300,
+          });
+          const msg = completion?.choices?.[0]?.message;
+          if (msg && (msg.content || msg.tool_calls?.length)) return msg;
+        } catch (err: any) {
+          console.warn(`[AgentService] Groq (${groqModel}) error:`, err?.message || err);
+        }
+      }
     }
 
-    throw new BadRequestException('AI service is not configured');
+    return null;
+  }
+
+  private buildProfileFallbackReply(user: any): string {
+    if (!user) {
+      return 'माफ़ कीजिए, अभी AI सर्वर व्यस्त है। कृपया कुछ सेकंड बाद दोबारा कोशिश करें।';
+    }
+    const name = user.full_name || 'दोस्त';
+    const roleLabel = user.role === 'employer' ? 'नियोक्ता (Employer)' : 'कारीगर (Worker)';
+    const skill = user.skill_category && user.skill_category !== '—' ? user.skill_category : 'सेट नहीं है';
+    const loc = user.current_location && user.current_location !== '—' ? user.current_location : 'सेट नहीं है';
+    const wage = user.daily_wage ? `${user.daily_wage} रुपये प्रति दिन` : 'सेट नहीं है';
+    if (user.role === 'employer') {
+      return `${name} जी, आपकी प्रोफ़ाइल ${roleLabel} के रूप में सक्रिय है और शहर ${loc} है।`;
+    }
+    return `${name} जी, आपकी प्रोफ़ाइल: ${roleLabel}, काम: ${skill}, शहर: ${loc}, और दैनिक मजदूरी: ${wage}।`;
   }
 
   async chat(userId: string, message: string, channel = 'app', sessionId?: string) {
@@ -170,7 +205,7 @@ export class AgentService {
     const cleaned = (message || '').trim();
     if (!cleaned || cleaned.length < 2) {
       return {
-        reply: 'Maaf kijiye, mujhe saaf samajh nahi aaya. Kripya apna kaam, shehar ya zaroorat ke baare mein batayein.',
+        reply: 'माफ़ कीजिए, मुझे साफ़ समझ नहीं आया। कृपया अपना काम, शहर या ज़रूरत के बारे में बताएं।',
         session_id: sessionId || '',
       };
     }
@@ -189,8 +224,8 @@ export class AgentService {
     const rawHistory: ChatMessage[] = Array.isArray(session?.messages)
       ? (session!.messages as ChatMessage[])
       : [];
-    // Keep only recent turns (excluding old system prompts) for low latency & clean tool state
-    const recentTurns = rawHistory.filter((m) => m.role !== 'system').slice(-10);
+    // Only keep clean user/assistant text turns so broken tool chains never cause 400/500 errors
+    const recentTurns = this.cleanTextHistory(rawHistory);
     const sysPrompt = this.systemPrompt(currentUserProfile, channel);
     const history: ChatMessage[] = [{ role: 'system', content: sysPrompt }, ...recentTurns];
 
@@ -206,14 +241,25 @@ export class AgentService {
 
     for (let step = 0; step < 3; step++) {
       const assistant = await this.callLlm(history);
-      if (!assistant) throw new BadRequestException('AI returned no response');
+      if (!assistant) {
+        const isProfileQuery = /profile|प्रोफाइल|प्रोफ़ाइल|wage|मजदूरी|दिहाड़ी|मेरी जानकारी|details/i.test(cleaned);
+        const fallbackReply = isProfileQuery
+          ? this.buildProfileFallbackReply(currentUserProfile)
+          : 'माफ़ कीजिए, अभी AI सर्वर थोड़ा व्यस्त है। कृपया 5 सेकंड बाद दोबारा बोलें या लिखें।';
+        const savedHistory = this.cleanTextHistory([...recentTurns, { role: 'user', content: cleaned }, { role: 'assistant', content: fallbackReply }]);
+        session.messages = savedHistory;
+        session.last_message_at = new Date();
+        await this.sessions.save(session);
+        return { reply: fallbackReply, session_id: session.id };
+      }
       history.push(assistant);
 
       if (!assistant.tool_calls?.length) {
-        session.messages = history.filter((m) => m.role !== 'system').slice(-12);
+        const finalReply = (assistant.content ?? '').trim();
+        session.messages = this.cleanTextHistory([...recentTurns, { role: 'user', content: cleaned }, { role: 'assistant', content: finalReply }]);
         session.last_message_at = new Date();
         await this.sessions.save(session);
-        return { reply: (assistant.content ?? '').trim(), session_id: session.id };
+        return { reply: finalReply, session_id: session.id };
       }
 
       for (const call of assistant.tool_calls) {
@@ -223,7 +269,13 @@ export class AgentService {
         } catch {
           parsedArgs = {};
         }
-        const result = await this.executeTool(userId, call.function.name, parsedArgs);
+        let result: any;
+        try {
+          result = await this.executeTool(userId, call.function.name, parsedArgs);
+        } catch (err: any) {
+          console.warn(`[AgentService] Tool (${call.function.name}) error:`, err?.message || err);
+          result = { error: err?.message || 'Tool execution failed' };
+        }
         history.push({
           role: 'tool',
           tool_call_id: call.id,
@@ -233,11 +285,12 @@ export class AgentService {
       }
     }
 
-    session.messages = history.slice(-20);
+    const timeoutReply = 'माफ़ कीजिए, मैं इस अनुरोध को अभी पूरा नहीं कर पाया। कृपया दोबारा बताएं।';
+    session.messages = this.cleanTextHistory([...recentTurns, { role: 'user', content: cleaned }, { role: 'assistant', content: timeoutReply }]);
     session.last_message_at = new Date();
     await this.sessions.save(session);
     return {
-      reply: 'Maaf kijiye, main is request ko abhi complete nahi kar paaya. Kripya dobara batayein.',
+      reply: timeoutReply,
       session_id: session.id,
     };
   }
