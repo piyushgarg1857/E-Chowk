@@ -612,8 +612,11 @@ export function VoiceExperience() {
       let reply = "";
       if (live) {
         const res = await sendAgentMessage(text);
-        reply = res?.reply || "आपकी बात नोट कर ली गई है।";
-        await refresh();
+        if (!res?.reply) {
+          throw new Error("Empty reply");
+        }
+        reply = res.reply;
+        void refresh();
       } else {
         const understood = await mockMarketplaceService.understand(text, role, jobs);
         reply =

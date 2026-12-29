@@ -77,52 +77,84 @@ export class AgentService {
     return this.chat(userId, message, 'app', sessionId);
   }
 
+  private sanitizeForGroq(history: ChatMessage[]): ChatMessage[] {
+    return history.map((m) => {
+      if (!m.tool_calls?.length) return { role: m.role, content: m.content ?? '', ...(m.tool_call_id ? { tool_call_id: m.tool_call_id } : {}), ...(m.name ? { name: m.name } : {}) };
+      return {
+        role: m.role,
+        content: m.content ?? '',
+        tool_calls: m.tool_calls.map((tc: any) => ({
+          id: tc.id,
+          type: tc.type || 'function',
+          function: {
+            name: tc.function?.name,
+            arguments: tc.function?.arguments || '{}',
+          },
+        })),
+      };
+    });
+  }
+
   private async callLlm(history: ChatMessage[]) {
     const geminiKey = process.env.GEMINI_API_KEY?.trim();
     const groqKey = process.env.GROQ_API_KEY?.trim();
 
-    // Primary: Google Gemini Flash (excellent Hindi, Hinglish & Indian languages)
+    // Primary: Google Gemini 3.1 Flash Lite (fast ~2s, natural Hindi/Hinglish)
     if (geminiKey) {
-      const geminiModel = process.env.GEMINI_MODEL?.trim() || 'gemini-flash-latest';
-      try {
-        const res = await fetch('https://generativelanguage.googleapis.com/v1beta/openai/chat/completions', {
-          method: 'POST',
-          headers: {
-            Authorization: `Bearer ${geminiKey}`,
-            'Content-Type': 'application/json',
-          },
-          body: JSON.stringify({
-            model: geminiModel,
-            messages: history,
-            tools: this.tools(),
-            tool_choice: 'auto',
-            temperature: 0.3,
-            max_tokens: 500,
-          }),
-        });
-        if (res.ok) {
-          const data: any = await res.json();
-          const msg = data?.choices?.[0]?.message;
-          if (msg) return msg;
-        } else {
-          const errText = await res.text().catch(() => '');
-          console.warn(`[AgentService] Gemini (${geminiModel}) HTTP ${res.status}:`, errText.slice(0, 200));
+      const configuredModel = process.env.GEMINI_MODEL?.trim();
+      const candidates = [
+        ...(configuredModel && configuredModel !== 'gemini-flash-latest' ? [configuredModel] : []),
+        'gemini-3.1-flash-lite',
+        'gemini-3-flash-preview',
+      ];
+      const uniqueModels = [...new Set(candidates)];
+
+      for (const geminiModel of uniqueModels) {
+        const controller = new AbortController();
+        const timer = setTimeout(() => controller.abort(), 9000);
+        try {
+          const res = await fetch('https://generativelanguage.googleapis.com/v1beta/openai/chat/completions', {
+            method: 'POST',
+            headers: {
+              Authorization: `Bearer ${geminiKey}`,
+              'Content-Type': 'application/json',
+            },
+            signal: controller.signal,
+            body: JSON.stringify({
+              model: geminiModel,
+              messages: history,
+              tools: this.tools(),
+              tool_choice: 'auto',
+              temperature: 0.25,
+              max_tokens: 300,
+            }),
+          });
+          clearTimeout(timer);
+          if (res.ok) {
+            const data: any = await res.json();
+            const msg = data?.choices?.[0]?.message;
+            if (msg && (msg.content || msg.tool_calls?.length)) return msg;
+          } else {
+            const errText = await res.text().catch(() => '');
+            console.warn(`[AgentService] Gemini (${geminiModel}) HTTP ${res.status}:`, errText.slice(0, 180));
+          }
+        } catch (err: any) {
+          clearTimeout(timer);
+          console.warn(`[AgentService] Gemini (${geminiModel}) error:`, err?.name === 'AbortError' ? 'timeout (9s)' : (err?.message || err));
         }
-      } catch (err: any) {
-        console.warn('[AgentService] Gemini error, falling back to Groq:', err?.message || err);
       }
     }
 
-    // Fallback: Groq (fast 70B model)
+    // Fallback: Groq (fast 70B model) with sanitized history (strips Google thought_signature)
     if (groqKey) {
       const groqModel = process.env.GROQ_AGENT_MODEL?.trim() || 'llama-3.3-70b-versatile';
       const completion: any = await this.groq.chat.completions.create({
         model: groqModel,
-        messages: history as any,
+        messages: this.sanitizeForGroq(history) as any,
         tools: this.tools(),
         tool_choice: 'auto',
-        temperature: 0.3,
-        max_tokens: 500,
+        temperature: 0.25,
+        max_tokens: 300,
       });
       return completion.choices?.[0]?.message;
     }
@@ -154,18 +186,13 @@ export class AgentService {
       where: sessionId ? { id: sessionId, user_id: userId } : { user_id: userId, channel },
       order: { updated_at: 'DESC' },
     });
-    const history: ChatMessage[] = Array.isArray(session?.messages)
+    const rawHistory: ChatMessage[] = Array.isArray(session?.messages)
       ? (session!.messages as ChatMessage[])
       : [];
+    // Keep only recent turns (excluding old system prompts) for low latency & clean tool state
+    const recentTurns = rawHistory.filter((m) => m.role !== 'system').slice(-10);
     const sysPrompt = this.systemPrompt(currentUserProfile, channel);
-    if (!history.length) {
-      history.push({ role: 'system', content: sysPrompt });
-    } else if (history[0]?.role === 'system') {
-      // Keep system context synced with real-time DB profile
-      history[0] = { role: 'system', content: sysPrompt };
-    } else {
-      history.unshift({ role: 'system', content: sysPrompt });
-    }
+    const history: ChatMessage[] = [{ role: 'system', content: sysPrompt }, ...recentTurns];
 
     if (!session) {
       session = this.sessions.create({
@@ -175,18 +202,18 @@ export class AgentService {
         messages: [],
       });
     }
-    history.push({ role: 'user', content: message });
+    history.push({ role: 'user', content: cleaned });
 
-    for (let step = 0; step < 4; step++) {
+    for (let step = 0; step < 3; step++) {
       const assistant = await this.callLlm(history);
       if (!assistant) throw new BadRequestException('AI returned no response');
       history.push(assistant);
 
       if (!assistant.tool_calls?.length) {
-        session.messages = history.slice(-20);
+        session.messages = history.filter((m) => m.role !== 'system').slice(-12);
         session.last_message_at = new Date();
         await this.sessions.save(session);
-        return { reply: assistant.content ?? '', session_id: session.id };
+        return { reply: (assistant.content ?? '').trim(), session_id: session.id };
       }
 
       for (const call of assistant.tool_calls) {
@@ -374,7 +401,8 @@ SCOPE & OFF-TOPIC GUARDRAILS (STRICT):
 - NEVER pretend to know things outside E-Chowk tools and never invent fake jobs, phone numbers, or wages.
 
 ACTION RULES:
-1. NEVER ask "Are you a worker or employer?" if their Role is already known above, unless they ask to switch.
+1. The CURRENT LOGGED-IN USER profile above is already fresh from PostgreSQL. Answer profile/wage/location questions directly WITHOUT calling 'get_current_user' (saves time).
+2. NEVER ask "Are you a worker or employer?" if their Role is already known above, unless they ask to switch.
 2. When the user shares or updates their name, skill, city, daily wage, or availability, immediately call 'update_worker_profile'.
 3. Normalize skills to standard English: Carpenter, Electrician, Plumber, Painter, Mason, Driver, Helper, Welder, Mechanic, Cleaner.
 4. Normalize locations cleanly (e.g., Jaipur, Delhi, Mumbai, Mansarovar, Jaipur).

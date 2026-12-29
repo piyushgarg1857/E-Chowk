@@ -73,7 +73,7 @@ jobs:
               "tar -xzf /tmp/backend.tar.gz -C /opt/echowk/backend",
               "rm -f /tmp/backend.tar.gz",
               ("GKEY=$(echo " + $gkey + " | base64 -d)"),
-              "ENV_FILE=/opt/echowk/backend/.env; if [ -n \"$GKEY\" ] && [ -f \"$ENV_FILE\" ]; then sed -i \"/^GEMINI_API_KEY=/d;/^GEMINI_MODEL=/d\" \"$ENV_FILE\"; printf \"\\nGEMINI_API_KEY=%s\\nGEMINI_MODEL=gemini-flash-latest\\n\" \"$GKEY\" >> \"$ENV_FILE\"; elif [ -n \"$GKEY\" ] && [ -f /opt/echowk/.env ]; then sed -i \"/^GEMINI_API_KEY=/d;/^GEMINI_MODEL=/d\" /opt/echowk/.env; printf \"\\nGEMINI_API_KEY=%s\\nGEMINI_MODEL=gemini-flash-latest\\n\" \"$GKEY\" >> /opt/echowk/.env; fi",
+              "ENV_FILE=/opt/echowk/backend/.env; if [ -n \"$GKEY\" ] && [ -f \"$ENV_FILE\" ]; then sed -i \"/^GEMINI_API_KEY=/d;/^GEMINI_MODEL=/d\" \"$ENV_FILE\"; printf \"\\nGEMINI_API_KEY=%s\\nGEMINI_MODEL=gemini-3.1-flash-lite\\n\" \"$GKEY\" >> \"$ENV_FILE\"; elif [ -n \"$GKEY\" ] && [ -f /opt/echowk/.env ]; then sed -i \"/^GEMINI_API_KEY=/d;/^GEMINI_MODEL=/d\" /opt/echowk/.env; printf \"\\nGEMINI_API_KEY=%s\\nGEMINI_MODEL=gemini-3.1-flash-lite\\n\" \"$GKEY\" >> /opt/echowk/.env; fi",
               "cd /opt/echowk/backend && /usr/local/bin/npm ci --omit=dev --no-audit --no-fund",
               "chown -R ec2-user:ec2-user /opt/echowk/backend",
               "systemctl restart echowk-api",
