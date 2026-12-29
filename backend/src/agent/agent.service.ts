@@ -6,7 +6,13 @@ import { JobsService } from '../jobs/jobs.service';
 import { UsersService } from '../users/users.service';
 import { ConversationSession } from './conversation-session.entity';
 
-type ChatMessage = { role: 'system' | 'user' | 'assistant' | 'tool'; content: string; tool_call_id?: string; name?: string };
+type ChatMessage = {
+  role: 'system' | 'user' | 'assistant' | 'tool';
+  content: string;
+  tool_call_id?: string;
+  name?: string;
+  tool_calls?: any[];
+};
 
 @Injectable()
 export class AgentService {
@@ -37,7 +43,7 @@ export class AgentService {
     if (cityMatch && cityMatch[1]) {
       const cityMap: Record<string, string> = {
         'जयपुर': 'Jaipur', 'दिल्ली': 'Delhi', 'मुंबई': 'Mumbai', 'कोटा': 'Kota',
-        'जोधपुर': 'Jodhpur', 'उदयपुर': 'Udaipur', 'अजमेर': 'Ajmer'
+        'जोधपुर': 'Jodhpur', 'उदयपुर': 'Udaipur', 'अजमेर': 'Ajmer',
       };
       const rawCity = cityMatch[1];
       updatePayload.current_location = cityMap[rawCity] || (rawCity.charAt(0).toUpperCase() + rawCity.slice(1).toLowerCase());
@@ -50,7 +56,6 @@ export class AgentService {
     }
 
     if (Object.keys(updatePayload).length > 0) {
-      console.log(`[Fast Extraction] Updating user ${user.id} (${phone}) with:`, updatePayload);
       try {
         await this.users.update(user.id, updatePayload);
       } catch (err: any) {
@@ -72,8 +77,70 @@ export class AgentService {
     return this.chat(userId, message, 'app', sessionId);
   }
 
+  private async callLlm(history: ChatMessage[]) {
+    const geminiKey = process.env.GEMINI_API_KEY?.trim();
+    const groqKey = process.env.GROQ_API_KEY?.trim();
+
+    // Primary: Google Gemini Flash (excellent Hindi, Hinglish & Indian languages)
+    if (geminiKey) {
+      const geminiModel = process.env.GEMINI_MODEL?.trim() || 'gemini-flash-latest';
+      try {
+        const res = await fetch('https://generativelanguage.googleapis.com/v1beta/openai/chat/completions', {
+          method: 'POST',
+          headers: {
+            Authorization: `Bearer ${geminiKey}`,
+            'Content-Type': 'application/json',
+          },
+          body: JSON.stringify({
+            model: geminiModel,
+            messages: history,
+            tools: this.tools(),
+            tool_choice: 'auto',
+            temperature: 0.3,
+            max_tokens: 500,
+          }),
+        });
+        if (res.ok) {
+          const data: any = await res.json();
+          const msg = data?.choices?.[0]?.message;
+          if (msg) return msg;
+        } else {
+          const errText = await res.text().catch(() => '');
+          console.warn(`[AgentService] Gemini (${geminiModel}) HTTP ${res.status}:`, errText.slice(0, 200));
+        }
+      } catch (err: any) {
+        console.warn('[AgentService] Gemini error, falling back to Groq:', err?.message || err);
+      }
+    }
+
+    // Fallback: Groq (fast 70B model)
+    if (groqKey) {
+      const groqModel = process.env.GROQ_AGENT_MODEL?.trim() || 'llama-3.3-70b-versatile';
+      const completion: any = await this.groq.chat.completions.create({
+        model: groqModel,
+        messages: history as any,
+        tools: this.tools(),
+        tool_choice: 'auto',
+        temperature: 0.3,
+        max_tokens: 500,
+      });
+      return completion.choices?.[0]?.message;
+    }
+
+    throw new BadRequestException('AI service is not configured');
+  }
+
   async chat(userId: string, message: string, channel = 'app', sessionId?: string) {
-    if (!process.env.GROQ_API_KEY) throw new BadRequestException('AI service is not configured');
+    if (!process.env.GEMINI_API_KEY?.trim() && !process.env.GROQ_API_KEY?.trim()) {
+      throw new BadRequestException('AI service is not configured');
+    }
+
+    let currentUserProfile: any = null;
+    try {
+      currentUserProfile = await this.users.getById(userId);
+    } catch {
+      currentUserProfile = null;
+    }
 
     let session = await this.sessions.findOne({
       where: sessionId ? { id: sessionId, user_id: userId } : { user_id: userId, channel },
@@ -82,7 +149,16 @@ export class AgentService {
     const history: ChatMessage[] = Array.isArray(session?.messages)
       ? (session!.messages as ChatMessage[])
       : [];
-    if (!history.length) history.push({ role: 'system', content: this.systemPrompt() });
+    const sysPrompt = this.systemPrompt(currentUserProfile, channel);
+    if (!history.length) {
+      history.push({ role: 'system', content: sysPrompt });
+    } else if (history[0]?.role === 'system') {
+      // Keep system context synced with real-time DB profile
+      history[0] = { role: 'system', content: sysPrompt };
+    } else {
+      history.unshift({ role: 'system', content: sysPrompt });
+    }
+
     if (!session) {
       session = this.sessions.create({
         user_id: userId,
@@ -94,16 +170,7 @@ export class AgentService {
     history.push({ role: 'user', content: message });
 
     for (let step = 0; step < 4; step++) {
-      const completion: any = await this.groq.chat.completions.create({
-        model: process.env.GROQ_AGENT_MODEL?.trim() || 'openai/gpt-oss-20b',
-        messages: history as any,
-        tools: this.tools(),
-        tool_choice: 'auto',
-        temperature: 0.2,
-        max_tokens: 500,
-      });
-
-      const assistant = completion.choices?.[0]?.message;
+      const assistant = await this.callLlm(history);
       if (!assistant) throw new BadRequestException('AI returned no response');
       history.push(assistant);
 
@@ -115,7 +182,13 @@ export class AgentService {
       }
 
       for (const call of assistant.tool_calls) {
-        const result = await this.executeTool(userId, call.function.name, JSON.parse(call.function.arguments || '{}'));
+        let parsedArgs: any = {};
+        try {
+          parsedArgs = JSON.parse(call.function.arguments || '{}');
+        } catch {
+          parsedArgs = {};
+        }
+        const result = await this.executeTool(userId, call.function.name, parsedArgs);
         history.push({
           role: 'tool',
           tool_call_id: call.id,
@@ -218,7 +291,7 @@ export class AgentService {
         if (location) {
           const cityMap: Record<string, string> = {
             'जयपुर': 'Jaipur', 'दिल्ली': 'Delhi', 'मुंबई': 'Mumbai', 'कोटा': 'Kota',
-            'जोधपुर': 'Jodhpur', 'उदयपुर': 'Udaipur', 'अजमेर': 'Ajmer'
+            'जोधपुर': 'Jodhpur', 'उदयपुर': 'Udaipur', 'अजमेर': 'Ajmer',
           };
           payload.current_location = cityMap[location] || (location.charAt(0).toUpperCase() + location.slice(1));
         }
@@ -233,7 +306,6 @@ export class AgentService {
           payload.role = args.role;
         }
 
-        console.log(`[update_worker_profile tool] User ${userId}:`, payload);
         return this.users.update(userId, payload);
       }
       case 'set_user_role': return this.users.setRole(userId, args.role);
@@ -264,22 +336,33 @@ export class AgentService {
     }
   }
 
-  private systemPrompt() {
-    return `You are E-Chowk's Hindi/Hinglish marketplace AI voice and chat agent.
-Understand the user's intent and ALWAYS use tools instead of inventing data.
-The backend is authoritative: never claim a profile/job change happened unless a tool returned success.
-Keep responses concise, warm, and natural in simple conversational Hindi (1-2 sentences for phone calls).
+  private systemPrompt(user?: any, channel = 'app') {
+    const profileLines = user
+      ? [
+          `Name: ${user.full_name || 'Not set'}`,
+          `Role: ${user.role || 'worker'}`,
+          `Skill: ${user.skill_category || 'Not set'}`,
+          `Location: ${user.current_location || 'Not set'}`,
+          `Daily wage: ${user.daily_wage ? `₹${user.daily_wage}/day` : 'Not set'}`,
+          `Available: ${user.is_available ? 'Yes' : 'No'}`,
+        ].join('\n')
+      : 'Not loaded';
 
-RULES FOR PROFILE AND ROLE UPDATES:
-1. When the user tells you their name, skill, or city/location, immediately call 'update_worker_profile' with the extracted full_name, skill_category, and current_location.
-2. If the user indicates they want to work, are seeking jobs, or are registering as a worker/karigar, call 'update_worker_profile' (or 'set_user_role') with role='worker'.
-3. If the user wants to hire workers, post jobs, or is an employer/thekedar, call 'set_user_role' with role='employer'.
-4. For skills, normalize to standard English names: Carpenter, Electrician, Plumber, Painter, Mason, Driver, Helper, Welder, Mechanic, Cleaner.
-5. For locations, normalize to clean city name (e.g. Jaipur, Delhi, Mumbai).
+    return `You are E-Chowk's warm, natural, street-smart Hindi/Hinglish AI voice and chat assistant for Indian skilled workers and employers.
+Respond naturally in simple conversational Hindi (matching the user's language — pure Hindi in Devanagari if user speaks Hindi, clean Hinglish if user writes Hinglish, English if English).
+Channel: ${channel}. Keep answers SHORT (1–2 crisp sentences for voice calls, concise for chat) and NEVER robotic or repetitive.
 
-For consequential actions (applying for jobs, publishing jobs, accepting/rejecting applications, starting/completing jobs), collect missing details, summarize, ask for explicit confirmation, and only call the tool when confirmed=true.
-Never treat vague replies like "okay" as confirmation unless they clearly refer to the immediately proposed action.
-If information is missing, ask one clear question at a time.
+CURRENT LOGGED-IN USER (REAL DATABASE PROFILE):
+${profileLines}
+
+RULES:
+1. NEVER ask "Are you a worker or employer?" if their Role is already set above, unless they explicitly ask to switch.
+2. NEVER invent jobs, wages, or confirmations. Always use tools to read/update database records.
+3. When the user shares or updates their name, skill, city, daily wage, or availability, immediately call 'update_worker_profile'.
+4. Normalize skills to standard English: Carpenter, Electrician, Plumber, Painter, Mason, Driver, Helper, Welder, Mechanic, Cleaner.
+5. Normalize locations cleanly (e.g., Jaipur, Delhi, Mumbai, Mansarovar, Jaipur).
+6. For consequential actions (apply_for_job, create_job, decide_application, start_job, complete_job), first summarize clearly and ask explicit confirmation; only call with confirmed=true after user confirms.
+7. Ask only ONE clear question at a time if something is missing.
 `;
   }
 }

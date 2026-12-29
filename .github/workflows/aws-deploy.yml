@@ -59,13 +59,33 @@ jobs:
           aws-region: ${{ env.AWS_REGION }}
 
       - name: Upload & Deploy Backend via SSM
+        env:
+          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
         run: |
           aws s3 cp /tmp/backend-release.tar.gz s3://${DEPLOY_BUCKET}/backend-release.tar.gz --only-show-errors
+          GEMINI_B64=$(printf '%s' "${GEMINI_API_KEY}" | base64 -w0)
+          jq -n --arg gkey "$GEMINI_B64" '{
+            commands: [
+              "set -euo pipefail",
+              "export PATH=/usr/local/bin:$PATH",
+              "rm -rf /opt/echowk/backend/dist",
+              "aws s3 cp s3://echowk-deploy-067602653941/backend-release.tar.gz /tmp/backend.tar.gz --only-show-errors",
+              "tar -xzf /tmp/backend.tar.gz -C /opt/echowk/backend",
+              "rm -f /tmp/backend.tar.gz",
+              ("GKEY=$(echo " + $gkey + " | base64 -d)"),
+              "ENV_FILE=/opt/echowk/backend/.env; if [ -n \"$GKEY\" ] && [ -f \"$ENV_FILE\" ]; then sed -i \"/^GEMINI_API_KEY=/d;/^GEMINI_MODEL=/d\" \"$ENV_FILE\"; printf \"\\nGEMINI_API_KEY=%s\\nGEMINI_MODEL=gemini-flash-latest\\n\" \"$GKEY\" >> \"$ENV_FILE\"; elif [ -n \"$GKEY\" ] && [ -f /opt/echowk/.env ]; then sed -i \"/^GEMINI_API_KEY=/d;/^GEMINI_MODEL=/d\" /opt/echowk/.env; printf \"\\nGEMINI_API_KEY=%s\\nGEMINI_MODEL=gemini-flash-latest\\n\" \"$GKEY\" >> /opt/echowk/.env; fi",
+              "cd /opt/echowk/backend && /usr/local/bin/npm ci --omit=dev --no-audit --no-fund",
+              "chown -R ec2-user:ec2-user /opt/echowk/backend",
+              "systemctl restart echowk-api",
+              "sleep 4",
+              "curl -sf http://127.0.0.1:3000/health"
+            ]
+          }' > /tmp/ssm-backend-params.json
           CMD_ID=$(aws ssm send-command \
             --region "${AWS_REGION}" \
             --instance-ids "${EC2_INSTANCE_ID}" \
             --document-name "AWS-RunShellScript" \
-            --parameters 'commands=["set -euo pipefail","export PATH=/usr/local/bin:$PATH","rm -rf /opt/echowk/backend/dist","aws s3 cp s3://echowk-deploy-067602653941/backend-release.tar.gz /tmp/backend.tar.gz --only-show-errors","tar -xzf /tmp/backend.tar.gz -C /opt/echowk/backend","rm -f /tmp/backend.tar.gz","cd /opt/echowk/backend && /usr/local/bin/npm ci --omit=dev --no-audit --no-fund","chown -R ec2-user:ec2-user /opt/echowk/backend","systemctl restart echowk-api","sleep 4","curl -sf http://127.0.0.1:3000/health"]' \
+            --parameters file:///tmp/ssm-backend-params.json \
             --query "Command.CommandId" \
             --output text)
           aws ssm wait command-executed --region "${AWS_REGION}" --command-id "${CMD_ID}" --instance-id "${EC2_INSTANCE_ID}"
