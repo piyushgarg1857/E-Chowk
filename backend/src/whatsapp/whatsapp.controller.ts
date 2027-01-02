@@ -22,6 +22,7 @@ export class WhatsappController {
       configured: this.whatsapp.isConfigured,
       webhook_url: `${baseUrl}/whatsapp/webhook`,
       verify_token_configured: Boolean(this.whatsapp.verifyToken),
+      stats: this.whatsapp.stats,
     };
   }
 

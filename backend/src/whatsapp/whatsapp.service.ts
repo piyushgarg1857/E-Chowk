@@ -20,6 +20,15 @@ interface ListRow {
 export class WhatsappService {
   private readonly logger = new Logger(WhatsappService.name);
   private readonly seenMessageIds = new Set<string>();
+  public stats = {
+    received_count: 0,
+    sent_count: 0,
+    last_received_at: null as string | null,
+    last_sent_at: null as string | null,
+    last_from: null as string | null,
+    last_type: null as string | null,
+    last_error: null as string | null,
+  };
 
   constructor(
     private readonly agent: AgentService,
@@ -83,9 +92,13 @@ export class WhatsappService {
     });
     if (!res.ok) {
       const text = await res.text().catch(() => '');
-      this.logger.warn(`WhatsApp send failed HTTP ${res.status}: ${text.slice(0, 260)}`);
+      const msg = `HTTP ${res.status}: ${text.slice(0, 260)}`;
+      this.stats.last_error = msg;
+      this.logger.warn(`WhatsApp send failed ${msg}`);
       return null;
     }
+    this.stats.sent_count += 1;
+    this.stats.last_sent_at = new Date().toISOString();
     return res.json().catch(() => ({ ok: true }));
   }
 
@@ -186,9 +199,15 @@ export class WhatsappService {
           const from = String(msg?.from || '');
           if (!from) continue;
 
+          this.stats.received_count += 1;
+          this.stats.last_received_at = new Date().toISOString();
+          this.stats.last_from = from.slice(-4);
+          this.stats.last_type = String(msg?.type || 'unknown');
+
           try {
             await this.processSingleMessage(from, msg);
           } catch (err: any) {
+            this.stats.last_error = String(err?.message || err).slice(0, 260);
             this.logger.error(`Error handling WA message ${msgId}: ${err?.message || err}`);
             await this.sendText(
               from,
