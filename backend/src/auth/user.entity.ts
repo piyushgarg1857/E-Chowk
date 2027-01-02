@@ -46,6 +46,9 @@ export class User {
   @Column({ type: 'varchar', length: 20, nullable: true })
   registration_source: string;
 
+  @Column({ type: 'varchar', length: 64, nullable: true })
+  wa_lid: string | null;
+
   @Column({ type: 'timestamptz', nullable: true })
   phone_verified_at: Date;
 

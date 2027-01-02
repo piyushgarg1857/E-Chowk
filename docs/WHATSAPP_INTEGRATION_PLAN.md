@@ -17,5 +17,5 @@
 - [x] Upgrade `WhatsappController` (`GET /whatsapp/webhook` verification, `POST /whatsapp/webhook` async processing, `GET /whatsapp/status`, keep `POST /whatsapp/incoming` Twilio compatibility).
 - [x] Inject `WHATSAPP_*` secrets into AWS EC2 `.env` inside `.github/workflows/aws-deploy.yml`.
 - [x] Backend `typecheck`, `jest`, `nest build` passed.
-- [ ] Verify live `GET /whatsapp/status` & `GET /whatsapp/webhook` challenge response.
-- [ ] **Final User Step (Meta Dashboard):** Paste Webhook URL + Verify Token in Meta Developers → WhatsApp → Configuration and subscribe to **`messages`**.
+- [x] Verify live `GET /whatsapp/status` & `GET /whatsapp/webhook` challenge response.
+- [x] **Meta Webhook Connected (`active: true`):** Callback URL set to `https://api.15-207-205-202.sslip.io/whatsapp/webhook`, WABA `1484879110425563` subscribed to `e-chowk` app `1565147578776925`, and `messages` field active.

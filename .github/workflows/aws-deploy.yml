@@ -108,6 +108,68 @@ jobs:
             --output text)
           aws ssm wait command-executed --region "${AWS_REGION}" --command-id "${CMD_ID}" --instance-id "${EC2_INSTANCE_ID}"
 
+  deploy-whatsapp-bridge:
+    name: Deploy 24/7 WhatsApp Bridge to AWS EC2
+    needs: deploy-api
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: whatsapp-bridge
+    steps:
+      - name: Checkout Repository
+        uses: actions/checkout@v4
+
+      - name: Package WhatsApp Bridge (No auth_info or .env)
+        run: |
+          mkdir -p /tmp/wa-bridge-pkg
+          cp index.js package.json package-lock.json /tmp/wa-bridge-pkg/
+          tar -czf /tmp/wa-bridge-release.tar.gz -C /tmp/wa-bridge-pkg .
+
+      - name: Configure AWS Credentials
+        uses: aws-actions/configure-aws-credentials@v4
+        with:
+          aws-access-key-id: ${{ secrets.AWS_ACCESS_KEY_ID }}
+          aws-secret-access-key: ${{ secrets.AWS_SECRET_ACCESS_KEY }}
+          aws-region: ${{ env.AWS_REGION }}
+
+      - name: Upload & Start 24/7 Bridge Service via SSM
+        env:
+          WHATSAPP_BRIDGE_SECRET: ${{ secrets.WHATSAPP_BRIDGE_SECRET }}
+        run: |
+          aws s3 cp /tmp/wa-bridge-release.tar.gz s3://${DEPLOY_BUCKET}/wa-bridge-release.tar.gz --only-show-errors
+          WA_BRIDGE_B64=$(printf '%s' "${WHATSAPP_BRIDGE_SECRET}" | base64 -w0)
+          jq -n \
+            --arg wabridge "$WA_BRIDGE_B64" \
+            '{
+            commands: [
+              "set -euo pipefail",
+              "export PATH=/usr/local/bin:$PATH",
+              "mkdir -p /opt/echowk/whatsapp-bridge/auth_info",
+              "aws s3 cp s3://echowk-deploy-067602653941/wa-bridge-release.tar.gz /tmp/wa-bridge.tar.gz --only-show-errors",
+              "tar -xzf /tmp/wa-bridge.tar.gz -C /opt/echowk/whatsapp-bridge",
+              "rm -f /tmp/wa-bridge.tar.gz",
+              ("WABRG=$(echo " + $wabridge + " | base64 -d)"),
+              "if [ -n \"$WABRG\" ]; then printf \"BRIDGE_API_URL=http://127.0.0.1:3000\\nWHATSAPP_BRIDGE_SECRET=%s\\n\" \"$WABRG\" > /opt/echowk/whatsapp-bridge/.env; chmod 600 /opt/echowk/whatsapp-bridge/.env; fi",
+              "cd /opt/echowk/whatsapp-bridge && /usr/local/bin/npm ci --omit=dev --no-audit --no-fund",
+              "chown -R ec2-user:ec2-user /opt/echowk/whatsapp-bridge",
+              "NODE_BIN=$(command -v node || echo /usr/local/bin/node)",
+              "cat > /etc/systemd/system/echowk-whatsapp-bridge.service <<EOF\n[Unit]\nDescription=E-Chowk 24/7 WhatsApp Baileys Bridge\nAfter=network.target echowk-api.service\n\n[Service]\nType=simple\nUser=ec2-user\nWorkingDirectory=/opt/echowk/whatsapp-bridge\nExecStart=${NODE_BIN} /opt/echowk/whatsapp-bridge/index.js\nRestart=always\nRestartSec=5\nEnvironment=NODE_ENV=production\nStandardOutput=journal\nStandardError=journal\n\n[Install]\nWantedBy=multi-user.target\nEOF",
+              "systemctl daemon-reload",
+              "systemctl enable echowk-whatsapp-bridge",
+              "systemctl restart echowk-whatsapp-bridge",
+              "sleep 3",
+              "systemctl is-active echowk-whatsapp-bridge"
+            ]
+          }' > /tmp/ssm-wa-bridge-params.json
+          CMD_ID=$(aws ssm send-command \
+            --region "${AWS_REGION}" \
+            --instance-ids "${EC2_INSTANCE_ID}" \
+            --document-name "AWS-RunShellScript" \
+            --parameters file:///tmp/ssm-wa-bridge-params.json \
+            --query "Command.CommandId" \
+            --output text)
+          aws ssm wait command-executed --region "${AWS_REGION}" --command-id "${CMD_ID}" --instance-id "${EC2_INSTANCE_ID}"
+
   deploy-web:
     name: Build & Deploy React Web to AWS EC2
     runs-on: ubuntu-latest

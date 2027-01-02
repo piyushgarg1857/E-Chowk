@@ -177,19 +177,20 @@ export class WhatsappService {
     }
   }
 
+  private extractIndianPhoneFromText(text: string): string {
+    if (!text) return '';
+    const match = text.match(/(?:\+?91[\s-]?)?([6-9]\d{9})\b/);
+    return match ? `91${match[1]}` : '';
+  }
+
   async handleBridgeMessage(input: {
-    from: string;
+    from?: string;
+    wa_lid?: string;
+    push_name?: string;
     text?: string;
     audio_base64?: string;
     mime_type?: string;
   }): Promise<{ reply: string; transcript?: string }> {
-    const digits = this.normalizeRecipient(input.from);
-    if (!digits) {
-      return { reply: 'Caller phone number invalid.' };
-    }
-    const phone = `+${digits}`;
-    const user = await this.users.findOrCreateByPhone(phone);
-
     let text = String(input.text || '').trim();
     let transcript: string | undefined;
 
@@ -204,13 +205,65 @@ export class WhatsappService {
       text = transcript;
     }
 
+    const rawLid = String(input.wa_lid || '').replace(/@lid$/i, '').replace(/\D/g, '');
+    const normalizedFrom = input.from ? this.users.normalizePhone(input.from) : '';
+
+    let user: any = null;
+    if (normalizedFrom) {
+      user = await this.users.findOrCreateByPhone(normalizedFrom, 'whatsapp');
+      if (rawLid && user.wa_lid !== rawLid) {
+        await this.users.linkWaLid(user.id, rawLid);
+        user.wa_lid = rawLid;
+      }
+    } else if (rawLid) {
+      user = await this.users.findByWaLid(rawLid);
+      if (!user) {
+        const extracted = this.extractIndianPhoneFromText(text);
+        if (extracted) {
+          user = await this.users.findOrCreateByPhone(extracted, 'whatsapp');
+          await this.users.linkWaLid(user.id, rawLid);
+          user.wa_lid = rawLid;
+          if (!user.full_name && input.push_name?.trim()) {
+            try {
+              user = await this.users.update(user.id, { full_name: input.push_name.trim() });
+            } catch {
+              // Keep existing user record even if name update fails
+            }
+          }
+          return {
+            reply:
+              `✅ *आपका मोबाइल नंबर (${user.phone_number}) सफलतापूर्वक जुड़ गया!*\n\n` +
+              this.formatBridgeMenu(user),
+            transcript,
+          };
+        }
+        return {
+          reply:
+            '🙏 *नमस्ते! E-Chowk में आपका स्वागत है।*\n\n' +
+            'WhatsApp प्राइवेसी के कारण आपका असली मोबाइल नंबर हमें दिख नहीं रहा है।\n' +
+            'अपना अकाउंट और पुराना डेटा जोड़ने के लिए कृपया सिर्फ़ अपना *10-अंकों का मोबाइल नंबर* लिखकर भेजें (जैसे: `9876543210`)।',
+          transcript,
+        };
+      }
+    } else {
+      return { reply: 'Valid phone number required.' };
+    }
+
+    if (!user.full_name && input.push_name?.trim()) {
+      try {
+        user = await this.users.update(user.id, { full_name: input.push_name.trim() });
+      } catch {
+        // Non-fatal
+      }
+    }
+
     if (!text) {
       return { reply: this.formatBridgeMenu(user) };
     }
 
     this.stats.received_count += 1;
     this.stats.last_received_at = new Date().toISOString();
-    this.stats.last_from = digits.slice(-4);
+    this.stats.last_from = (user.phone_number || rawLid).slice(-4);
     this.stats.last_type = transcript ? 'bridge_voice' : 'bridge_text';
 
     // Friendly menu on greeting
@@ -336,8 +389,8 @@ export class WhatsappService {
       return { reply: this.formatBridgeMenu(updated), transcript };
     }
 
-    // Natural Hindi/Hinglish AI conversation via Gemini 3.1 Flash Lite + Groq fallback
-    const aiRes = await this.agent.chatForPhone(phone, text, 'whatsapp');
+    // Natural Hindi/Hinglish AI conversation using the exact DB user.id (continuous memory)
+    const aiRes = await this.agent.chat(user.id, text, 'whatsapp');
     const prefix = transcript ? `🎙️ _"${transcript}"_\n\n` : '';
     return { reply: `${prefix}${aiRes.reply || 'जी, बताइए कैसे मदद करूँ?'}`, transcript };
   }
@@ -345,9 +398,18 @@ export class WhatsappService {
   private formatBridgeMenu(user: any): string {
     const name = user?.full_name ? ` ${user.full_name.split(' ')[0]}` : '';
     const isEmployer = user?.role === 'employer';
+    const profileParts: string[] = [];
+    if (user?.phone_number) profileParts.push(`📱 ${user.phone_number}`);
+    if (user?.skill_category) profileParts.push(`🛠️ ${user.skill_category}`);
+    if (user?.current_location) profileParts.push(`📍 ${user.current_location}`);
+    if (user?.daily_wage) profileParts.push(`💰 ₹${user.daily_wage}/दिन`);
+    const profileLine = profileParts.length
+      ? `\n_प्रोफ़ाइल: ${profileParts.join(' · ')}_\n`
+      : '';
+
     if (isEmployer) {
       return (
-        `🙏 *नमस्ते${name}! E-Chowk (नियोक्ता)* में आपका स्वागत है।\n\n` +
+        `🙏 *नमस्ते${name}! E-Chowk (नियोक्ता)* में आपका स्वागत है।${profileLine}\n` +
         `*1* — खुले काम देखें\n` +
         `*2* — मेरी पोस्ट की गई जॉब्स\n` +
         `*3* — Digital Khata\n` +
@@ -356,7 +418,7 @@ export class WhatsappService {
       );
     }
     return (
-      `🙏 *नमस्ते${name}! E-Chowk (कारीगर)* में आपका स्वागत है।\n\n` +
+      `🙏 *नमस्ते${name}! E-Chowk (कारीगर)* में आपका स्वागत है।${profileLine}\n` +
       `*1* — काम खोजें (Open Jobs)\n` +
       `*2* — मेरा काम (Assigned / Active)\n` +
       `*3* — Digital Khata & Rating\n` +

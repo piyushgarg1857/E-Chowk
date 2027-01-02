@@ -48,13 +48,15 @@ export class WhatsappController {
     void this.whatsapp.handleWebhookPayload(body);
   }
 
-  // Direct QR-Scan Bridge Endpoint (Baileys running on founder's machine)
+  // Direct QR-Scan Bridge Endpoint (Baileys running on EC2 24/7 or locally)
   @Post('bridge/message')
   async bridgeMessage(
     @Headers('x-bridge-secret') secret: string,
     @Body()
     body: {
-      from: string;
+      from?: string;
+      wa_lid?: string;
+      push_name?: string;
       text?: string;
       audio_base64?: string;
       mime_type?: string;

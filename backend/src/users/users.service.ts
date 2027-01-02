@@ -15,6 +15,7 @@ export class UsersService implements OnModuleInit {
         ALTER TABLE users ADD COLUMN IF NOT EXISTS avatar_url TEXT;
         ALTER TABLE users ADD COLUMN IF NOT EXISTS bio TEXT;
         ALTER TABLE users ADD COLUMN IF NOT EXISTS experience_years INT DEFAULT 0;
+        ALTER TABLE users ADD COLUMN IF NOT EXISTS wa_lid VARCHAR(64);
       `);
     } catch {
       // Non-fatal in case schema already matches or read-only test env
@@ -22,28 +23,50 @@ export class UsersService implements OnModuleInit {
   }
 
   normalizePhone(phone: string): string {
-    const digits = (phone || '').replace(/\D/g, '');
+    const raw = (phone || '').trim();
+    if (!raw || raw.includes('@lid')) return '';
+    const digits = raw.replace(/\D/g, '');
     if (!digits) return '';
-    // If Indian number (starts with 91 or 10 digits)
+    // Reject WhatsApp LIDs (14-15 digit internal privacy IDs that don't start with 91+10 digits)
     if (digits.length === 10) return '+91' + digits;
-    if (digits.startsWith('91') && digits.length >= 12) {
-      return '+91' + digits.slice(-10);
-    }
-    // US number (11 digits starting with 1)
-    if (digits.length === 11 && digits.startsWith('1')) {
-      return '+' + digits;
-    }
-    // General fallback for Indian numbers >= 10 digits
-    if (digits.length >= 10) {
-      return '+91' + digits.slice(-10);
-    }
-    return '+' + digits;
+    if (digits.length === 12 && digits.startsWith('91')) return '+' + digits;
+    if (digits.length === 11 && digits.startsWith('1')) return '+' + digits;
+    if (digits.length === 11 && digits.startsWith('0')) return '+91' + digits.slice(1);
+    if (digits.length >= 10 && digits.length <= 13) return '+' + digits;
+    return '';
   }
 
-  async findOrCreateByPhone(rawPhone: string) {
+  async findByPhone(rawPhone: string) {
     const phone = this.normalizePhone(rawPhone);
+    if (!phone) return null;
+    return this.users.findOne({ where: { phone_number: phone } });
+  }
+
+  async findByWaLid(waLid: string) {
+    const clean = (waLid || '').replace(/@lid$/i, '').replace(/\D/g, '');
+    if (!clean) return null;
+    return this.users.findOne({ where: { wa_lid: clean } });
+  }
+
+  async linkWaLid(userId: string, waLid: string) {
+    const clean = (waLid || '').replace(/@lid$/i, '').replace(/\D/g, '');
+    if (!clean) return;
+    // Ensure one LID maps to only one active user
+    await this.users.update({ wa_lid: clean }, { wa_lid: null });
+    await this.users.update({ id: userId }, { wa_lid: clean });
+  }
+
+  async findOrCreateByPhone(rawPhone: string, source = 'voice') {
+    const phone = this.normalizePhone(rawPhone);
+    if (!phone) {
+      throw new BadRequestException('Valid mobile number is required');
+    }
     let user = await this.users.findOne({ where: { phone_number: phone } });
-    if (!user) user = await this.users.save(this.users.create({ phone_number: phone, role: 'worker', registration_source: 'voice' }));
+    if (!user) {
+      user = await this.users.save(
+        this.users.create({ phone_number: phone, role: 'worker', registration_source: source, is_available: true }),
+      );
+    }
     return user;
   }
 

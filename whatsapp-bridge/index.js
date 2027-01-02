@@ -35,8 +35,68 @@ if (!BRIDGE_SECRET) {
   process.exit(1);
 }
 
+const AUTH_DIR = path.join(process.cwd(), 'auth_info');
+const LID_MAP_PATH = path.join(AUTH_DIR, 'lid-map.json');
 const logger = pino({ level: 'silent' });
 const seenIds = new Set();
+const lidMap = loadLidMap();
+
+function loadLidMap() {
+  try {
+    if (fs.existsSync(LID_MAP_PATH)) {
+      const parsed = JSON.parse(fs.readFileSync(LID_MAP_PATH, 'utf8'));
+      if (parsed && typeof parsed === 'object') return parsed;
+    }
+  } catch {
+    // Ignore corrupt map file
+  }
+  return {};
+}
+
+function saveLidMapping(lidJid, phoneJid) {
+  const lid = String(lidJid || '').replace(/@lid$/i, '').replace(/\D/g, '');
+  const phone = String(phoneJid || '').replace(/@s\.whatsapp\.net$/i, '').replace(/\D/g, '');
+  if (!lid || !phone) return;
+  if (lidMap[lid] === phone) return;
+  lidMap[lid] = phone;
+  try {
+    fs.mkdirSync(AUTH_DIR, { recursive: true });
+    fs.writeFileSync(LID_MAP_PATH, JSON.stringify(lidMap, null, 2), 'utf8');
+  } catch {
+    // Non-fatal
+  }
+}
+
+function extractPhoneDigitsFromJid(jid) {
+  if (!jid || !String(jid).endsWith('@s.whatsapp.net')) return '';
+  return String(jid).split('@')[0].split(':')[0].replace(/\D/g, '');
+}
+
+function resolveSender(msg) {
+  const remoteJid = msg.key.remoteJid || '';
+  const lidDigits = remoteJid.endsWith('@lid')
+    ? remoteJid.split('@')[0].split(':')[0].replace(/\D/g, '')
+    : '';
+
+  const candidates = [
+    remoteJid,
+    msg.key.remoteJidAlt,
+    msg.key.participantAlt,
+    msg.key.participant,
+  ];
+  for (const c of candidates) {
+    const phone = extractPhoneDigitsFromJid(c);
+    if (phone) {
+      if (lidDigits) saveLidMapping(`${lidDigits}@lid`, `${phone}@s.whatsapp.net`);
+      return { phoneDigits: phone, lidDigits };
+    }
+  }
+
+  if (lidDigits && lidMap[lidDigits]) {
+    return { phoneDigits: lidMap[lidDigits], lidDigits };
+  }
+  return { phoneDigits: '', lidDigits };
+}
 
 function remember(id) {
   if (!id) return true;
@@ -66,7 +126,7 @@ async function callBackend(payload) {
 }
 
 async function startBridge() {
-  const { state, saveCreds } = await useMultiFileAuthState(path.join(process.cwd(), 'auth_info'));
+  const { state, saveCreds } = await useMultiFileAuthState(AUTH_DIR);
   const { version } = await fetchLatestBaileysVersion();
 
   const sock = makeWASocket({
@@ -78,6 +138,23 @@ async function startBridge() {
   });
 
   sock.ev.on('creds.update', saveCreds);
+
+  // Learn real @s.whatsapp.net phone <-> @lid privacy ID mappings from contacts sync
+  const recordContacts = (contacts) => {
+    if (!Array.isArray(contacts)) return;
+    for (const c of contacts) {
+      if (c?.lid && c?.id && String(c.id).endsWith('@s.whatsapp.net')) {
+        saveLidMapping(c.lid, c.id);
+      }
+      if (c?.id && c?.phoneNumber) {
+        if (String(c.id).endsWith('@lid')) {
+          saveLidMapping(c.id, `${String(c.phoneNumber).replace(/\D/g, '')}@s.whatsapp.net`);
+        }
+      }
+    }
+  };
+  sock.ev.on('contacts.upsert', recordContacts);
+  sock.ev.on('contacts.update', recordContacts);
 
   sock.ev.on('connection.update', ({ connection, lastDisconnect, qr }) => {
     if (qr) {
@@ -112,8 +189,9 @@ async function startBridge() {
       if (!remoteJid || remoteJid.endsWith('@g.us') || remoteJid === 'status@broadcast') continue;
       if (!remember(msg.key.id)) continue;
 
-      const phoneDigits = remoteJid.split('@')[0].replace(/\D/g, '');
-      if (!phoneDigits) continue;
+      const { phoneDigits, lidDigits } = resolveSender(msg);
+      if (!phoneDigits && !lidDigits) continue;
+      const senderLabel = phoneDigits ? `+${phoneDigits}` : `LID:${lidDigits}`;
 
       const text =
         msg.message.conversation ||
@@ -126,18 +204,25 @@ async function startBridge() {
 
       try {
         await sock.sendPresenceUpdate('composing', remoteJid);
-        let payload = { from: phoneDigits, text };
+        let payload = {
+          ...(phoneDigits ? { from: phoneDigits } : {}),
+          ...(lidDigits ? { wa_lid: lidDigits } : {}),
+          ...(msg.pushName ? { push_name: msg.pushName } : {}),
+          text,
+        };
 
         if (audioMsg) {
-          console.log(`🎙️ Voice note from +${phoneDigits}`);
+          console.log(`🎙️ Voice note from ${senderLabel}`);
           const buffer = await downloadMediaMessage(msg, 'buffer', {}, { logger });
           payload = {
-            from: phoneDigits,
+            ...(phoneDigits ? { from: phoneDigits } : {}),
+            ...(lidDigits ? { wa_lid: lidDigits } : {}),
+            ...(msg.pushName ? { push_name: msg.pushName } : {}),
             audio_base64: buffer.toString('base64'),
             mime_type: audioMsg.mimetype || 'audio/ogg',
           };
         } else {
-          console.log(`💬 Message from +${phoneDigits}: "${text.slice(0, 80)}"`);
+          console.log(`💬 Message from ${senderLabel}: "${text.slice(0, 80)}"`);
         }
 
         const result = await callBackend(payload);
@@ -145,7 +230,7 @@ async function startBridge() {
           await sock.sendMessage(remoteJid, { text: result.reply }, { quoted: msg });
         }
       } catch (err) {
-        console.error(`❌ Error handling message from +${phoneDigits}:`, err?.message || err);
+        console.error(`❌ Error handling message from ${senderLabel}:`, err?.message || err);
         await sock
           .sendMessage(
             remoteJid,
