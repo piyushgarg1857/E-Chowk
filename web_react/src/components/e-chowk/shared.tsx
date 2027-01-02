@@ -1,5 +1,5 @@
 import { Fragment, useState, type ReactNode } from "react";
-import { Link } from "@tanstack/react-router";
+import { Link, useNavigate } from "@tanstack/react-router";
 import { toast } from "sonner";
 import {
   ArrowRight,
@@ -29,6 +29,8 @@ import {
   Globe,
   MessageCircle,
   ChevronRight,
+  LogOut,
+  X,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import {
@@ -292,16 +294,62 @@ export function AppShell({
   children: ReactNode;
   area?: "worker" | "employer" | "admin";
 }) {
-  const { role, setRole, currentUser, notifications, live } = useDemo();
+  const navigate = useNavigate();
+  const { role, setRole, currentUser, notifications, live, signOut, updateProfile } = useDemo();
   const activeRole: Role = live ? role : area || role;
   const nav =
     activeRole === "admin" ? adminNav : activeRole === "employer" ? employerNav : workerNav;
   const count = notifications.filter((n) => !n.read).length;
   const [roleOpen, setRoleOpen] = useState(false);
   const [selectedRole, setSelectedRole] = useState<Role>(activeRole);
+  const [mobileDraft, setMobileDraft] = useState("");
+  const [savingMobile, setSavingMobile] = useState(false);
+  const [dismissedPhonePrompt, setDismissedPhonePrompt] = useState(() => {
+    try {
+      return typeof window !== "undefined" && sessionStorage.getItem("echowk_phone_later") === "1";
+    } catch {
+      return false;
+    }
+  });
   const locationLabel = (currentUser?.current_location && currentUser.current_location !== "—")
     ? currentUser.current_location
     : "";
+  const needsPhone =
+    live &&
+    activeRole !== "admin" &&
+    !String(currentUser?.phone_number || "").trim() &&
+    !dismissedPhonePrompt;
+
+  const handleLogout = () => {
+    signOut();
+    toast.success("Logged out · आप सफलतापूर्वक लॉगआउट हो गए।");
+    void navigate({ to: "/login" });
+  };
+
+  const handleSaveMobile = async (e: React.FormEvent) => {
+    e.preventDefault();
+    const digits = mobileDraft.replace(/\D/g, "");
+    if (digits.length < 10) {
+      toast.error("कृपया सही 10-अंकों का मोबाइल नंबर डालें।");
+      return;
+    }
+    setSavingMobile(true);
+    try {
+      await updateProfile({ phone_number: digits.slice(-10) });
+      setMobileDraft("");
+    } finally {
+      setSavingMobile(false);
+    }
+  };
+
+  const handleRemindLater = () => {
+    setDismissedPhonePrompt(true);
+    try {
+      sessionStorage.setItem("echowk_phone_later", "1");
+    } catch {
+      // Ignore storage errors
+    }
+  };
 
   return (
     <div className="app-layout">
@@ -384,6 +432,17 @@ export function AppShell({
               <ChevronRight className="h-4 w-4" />
             </Link>
           </div>
+          {live && (
+            <Button
+              variant="outline"
+              size="sm"
+              className="w-full justify-center gap-2"
+              onClick={handleLogout}
+            >
+              <LogOut className="h-4 w-4" />
+              Logout · लॉगआउट
+            </Button>
+          )}
         </div>
       </aside>
       <div className="app-main">
@@ -437,9 +496,65 @@ export function AppShell({
             >
               <Avatar name={currentUser?.full_name || "User"} />
             </Link>
+            {live && (
+              <Button
+                variant="ghost"
+                size="icon"
+                aria-label="Logout"
+                title="Logout · लॉगआउट"
+                onClick={handleLogout}
+              >
+                <LogOut className="h-4 w-4" />
+              </Button>
+            )}
           </div>
         </header>
-        <main className="app-content">{children}</main>
+        <main className="app-content">
+          {needsPhone && (
+            <div className="mb-4 flex flex-col gap-3 rounded-xl border border-amber-300 bg-amber-50/90 p-3.5 text-slate-900 shadow-sm sm:flex-row sm:items-center sm:justify-between">
+              <div className="flex items-start gap-2.5">
+                <Phone className="mt-0.5 h-4 w-4 shrink-0 text-amber-700" />
+                <div className="text-sm leading-snug">
+                  <strong className="block font-semibold text-amber-950">
+                    मोबाइल नंबर जोड़ें (Required for full access)
+                  </strong>
+                  <span className="text-xs text-amber-900/80">
+                    WhatsApp, Voice AI और सभी जॉब अपडेट को एक ही अकाउंट से जोड़ने के लिए अपना 10-अंकों का नंबर डालें।
+                  </span>
+                </div>
+              </div>
+              <form
+                onSubmit={(e) => void handleSaveMobile(e)}
+                className="flex flex-wrap items-center gap-2 sm:flex-nowrap"
+              >
+                <input
+                  type="tel"
+                  inputMode="numeric"
+                  maxLength={13}
+                  value={mobileDraft}
+                  onChange={(e) => setMobileDraft(e.target.value)}
+                  placeholder="9876543210"
+                  aria-label="10-digit mobile number"
+                  className="h-9 w-36 rounded-lg border border-amber-300 bg-white px-2.5 text-sm outline-none focus:border-amber-600"
+                />
+                <Button type="submit" size="sm" disabled={savingMobile}>
+                  {savingMobile ? "Saving..." : "Save"}
+                </Button>
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="sm"
+                  onClick={handleRemindLater}
+                  title="Remind later"
+                >
+                  <X className="h-4 w-4" />
+                  Later
+                </Button>
+              </form>
+            </div>
+          )}
+          {children}
+        </main>
       </div>
       <nav className="bottom-nav" aria-label="Main navigation">
         {nav.slice(0, 5).map((item) => (

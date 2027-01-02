@@ -277,6 +277,9 @@ export function AdminPage({ section = "overview" }: { section?: string }) {
 
   const [query, setQuery] = useState("");
   const [filter, setFilter] = useState("all");
+  const [sortBy, setSortBy] = useState<
+    "newest" | "name" | "email" | "phone" | "role" | "missing_phone"
+  >("newest");
 
   // Edit user modal state
   const [editingUser, setEditingUser] = useState<AdminUserRow | null>(null);
@@ -494,12 +497,25 @@ export function AdminPage({ section = "overview" }: { section?: string }) {
               ? "Marketplace users"
               : "Marketplace jobs";
 
-  const filteredUsers = users.filter((u) => {
-    const matchesRole = filter === "all" || u.role === filter;
-    const hay =
-      `${u.full_name ?? ""} ${u.email ?? ""} ${u.phone_number ?? ""} ${u.skill_category ?? ""} ${u.current_location ?? ""}`.toLowerCase();
-    return matchesRole && hay.includes(query.toLowerCase());
-  });
+  const filteredUsers = users
+    .filter((u) => {
+      const matchesRole = filter === "all" || u.role === filter;
+      const hay =
+        `${u.full_name ?? ""} ${u.email ?? ""} ${u.phone_number ?? ""} ${u.skill_category ?? ""} ${u.current_location ?? ""}`.toLowerCase();
+      return matchesRole && hay.includes(query.toLowerCase());
+    })
+    .sort((a, b) => {
+      if (sortBy === "name") return (a.full_name ?? "").localeCompare(b.full_name ?? "");
+      if (sortBy === "email") return (a.email ?? "zzz").localeCompare(b.email ?? "zzz");
+      if (sortBy === "phone") return (a.phone_number ?? "zzz").localeCompare(b.phone_number ?? "zzz");
+      if (sortBy === "role") return a.role.localeCompare(b.role);
+      if (sortBy === "missing_phone") {
+        const am = a.phone_number ? 1 : 0;
+        const bm = b.phone_number ? 1 : 0;
+        if (am !== bm) return am - bm;
+      }
+      return new Date(b.created_at ?? 0).getTime() - new Date(a.created_at ?? 0).getTime();
+    });
 
   const filteredJobs = jobs.filter((j) => {
     const matchesStatus = filter === "all" || j.status === filter;
@@ -728,12 +744,27 @@ export function AdminPage({ section = "overview" }: { section?: string }) {
                   <option value="employer">Employer</option>
                   <option value="admin">Admin</option>
                 </select>
+                <select
+                  className="filter-input"
+                  aria-label="Sort users"
+                  value={sortBy}
+                  onChange={(e) => setSortBy(e.target.value as typeof sortBy)}
+                >
+                  <option value="newest">Sort: Newest</option>
+                  <option value="missing_phone">Sort: Missing Mobile First</option>
+                  <option value="name">Sort: Name (A–Z)</option>
+                  <option value="email">Sort: Email (A–Z)</option>
+                  <option value="phone">Sort: Mobile Number</option>
+                  <option value="role">Sort: Role</option>
+                </select>
               </div>
               <div className="panel table-scroll">
                 <table className="data-table">
                   <thead>
                     <tr>
                       <th>USER</th>
+                      <th>EMAIL</th>
+                      <th>MOBILE</th>
                       <th>ROLE</th>
                       <th>LOCATION</th>
                       <th>SKILL / WAGE</th>
@@ -747,7 +778,16 @@ export function AdminPage({ section = "overview" }: { section?: string }) {
                       <tr key={u.id}>
                         <td>
                           <strong>{u.full_name || "Unnamed user"}</strong>
-                          <small>{u.email || u.phone_number || u.id}</small>
+                        </td>
+                        <td>
+                          <span className="small">{u.email || "—"}</span>
+                        </td>
+                        <td>
+                          {u.phone_number ? (
+                            <span className="small font-medium">{u.phone_number}</span>
+                          ) : (
+                            <Pill tone="warm">Missing</Pill>
+                          )}
                         </td>
                         <td>
                           <Pill tone={u.role === "admin" ? "warm" : ""}>{u.role}</Pill>
