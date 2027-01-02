@@ -48,6 +48,25 @@ export class WhatsappController {
     void this.whatsapp.handleWebhookPayload(body);
   }
 
+  // Direct QR-Scan Bridge Telemetry Endpoint
+  @Post('bridge/status')
+  bridgeStatus(
+    @Headers('x-bridge-secret') secret: string,
+    @Body()
+    body: {
+      connected?: boolean;
+      me_id?: string | null;
+      last_jid_type?: string | null;
+      send_ok?: boolean;
+      error?: string | null;
+    },
+  ) {
+    if (!this.whatsapp.bridgeSecret || secret !== this.whatsapp.bridgeSecret) {
+      throw new UnauthorizedException('Invalid bridge secret');
+    }
+    return this.whatsapp.recordBridgeStatus(body || {});
+  }
+
   // Direct QR-Scan Bridge Endpoint (Baileys running on EC2 24/7 or locally)
   @Post('bridge/message')
   async bridgeMessage(

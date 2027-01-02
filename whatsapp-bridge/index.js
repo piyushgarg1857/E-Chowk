@@ -37,7 +37,7 @@ if (!BRIDGE_SECRET) {
 
 const AUTH_DIR = path.join(process.cwd(), 'auth_info');
 const LID_MAP_PATH = path.join(AUTH_DIR, 'lid-map.json');
-const logger = pino({ level: 'silent' });
+const logger = pino({ level: 'warn' });
 const seenIds = new Set();
 const lidMap = loadLidMap();
 
@@ -109,6 +109,21 @@ function remember(id) {
   return true;
 }
 
+async function reportBridgeStatus(status) {
+  try {
+    await fetch(`${API_URL}/whatsapp/bridge/status`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'x-bridge-secret': BRIDGE_SECRET,
+      },
+      body: JSON.stringify(status),
+    });
+  } catch {
+    // Non-fatal telemetry
+  }
+}
+
 async function callBackend(payload) {
   const res = await fetch(`${API_URL}/whatsapp/bridge/message`, {
     method: 'POST',
@@ -123,6 +138,33 @@ async function callBackend(payload) {
     throw new Error(`Backend HTTP ${res.status}: ${errText.slice(0, 180)}`);
   }
   return res.json();
+}
+
+async function sendReplyRobust(sock, { remoteJid, phoneDigits, text }) {
+  const cleanText = String(text || '').trim();
+  if (!cleanText) return { ok: false, error: 'Empty reply text' };
+
+  const targets = [];
+  if (phoneDigits) {
+    targets.push(`${phoneDigits}@s.whatsapp.net`);
+  }
+  if (remoteJid && !targets.includes(remoteJid)) {
+    targets.push(remoteJid);
+  }
+
+  let lastErr = '';
+  for (const jid of targets) {
+    try {
+      const sent = await sock.sendMessage(jid, { text: cleanText });
+      const msgId = sent?.key?.id || 'ok';
+      console.log(`✅ Replied to ${jid} (msgId=${msgId})`);
+      return { ok: true, jid, msgId };
+    } catch (err) {
+      lastErr = `${jid}: ${err?.message || err}`;
+      console.warn(`⚠️ sendMessage failed on ${lastErr}`);
+    }
+  }
+  return { ok: false, error: lastErr || 'All target JIDs failed' };
 }
 
 async function startBridge() {
@@ -167,12 +209,21 @@ async function startBridge() {
       console.log('\n✅ E-Chowk WhatsApp Bridge CONNECTED & LIVE!');
       console.log(`   Connected backend: ${API_URL}`);
       console.log('   Send "Hi" or a Hindi voice note from any phone to test!\n');
+      void reportBridgeStatus({
+        connected: true,
+        me_id: sock.user?.id || null,
+        error: null,
+      });
     }
 
     if (connection === 'close') {
       const statusCode = lastDisconnect?.error?.output?.statusCode;
       const shouldReconnect = statusCode !== DisconnectReason.loggedOut;
       console.log(`⚠️ Connection closed (code=${statusCode}). Reconnecting: ${shouldReconnect}`);
+      void reportBridgeStatus({
+        connected: false,
+        error: `Connection closed (code=${statusCode || 'unknown'})`,
+      });
       if (shouldReconnect) {
         setTimeout(() => void startBridge(), 3000);
       } else {
@@ -227,17 +278,31 @@ async function startBridge() {
 
         const result = await callBackend(payload);
         if (result?.reply) {
-          await sock.sendMessage(remoteJid, { text: result.reply }, { quoted: msg });
+          const sendRes = await sendReplyRobust(sock, {
+            remoteJid,
+            phoneDigits,
+            text: result.reply,
+          });
+          void reportBridgeStatus({
+            connected: true,
+            last_jid_type: remoteJid.endsWith('@lid') ? 'lid' : 's.whatsapp.net',
+            send_ok: sendRes.ok,
+            error: sendRes.ok ? null : sendRes.error,
+          });
         }
       } catch (err) {
-        console.error(`❌ Error handling message from ${senderLabel}:`, err?.message || err);
-        await sock
-          .sendMessage(
-            remoteJid,
-            { text: 'माफ़ कीजिए, अभी थोड़ी तकनीकी दिक्कत आ गई। कृपया "Hi" या "Menu" लिखकर दोबारा कोशिश करें।' },
-            { quoted: msg },
-          )
-          .catch(() => null);
+        const errMsg = String(err?.message || err);
+        console.error(`❌ Error handling message from ${senderLabel}:`, errMsg);
+        void reportBridgeStatus({
+          connected: true,
+          send_ok: false,
+          error: errMsg.slice(0, 240),
+        });
+        await sendReplyRobust(sock, {
+          remoteJid,
+          phoneDigits,
+          text: 'माफ़ कीजिए, अभी थोड़ी तकनीकी दिक्कत आ गई। कृपया "Hi" या "Menu" लिखकर दोबारा कोशिश करें।',
+        }).catch(() => null);
       } finally {
         await sock.sendPresenceUpdate('paused', remoteJid).catch(() => null);
       }

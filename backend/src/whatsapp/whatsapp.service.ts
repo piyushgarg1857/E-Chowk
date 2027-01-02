@@ -28,7 +28,35 @@ export class WhatsappService {
     last_from: null as string | null,
     last_type: null as string | null,
     last_error: null as string | null,
+    bridge_connected: null as boolean | null,
+    bridge_last_seen_at: null as string | null,
+    bridge_last_jid_type: null as string | null,
+    bridge_last_send_ok_at: null as string | null,
+    bridge_last_error: null as string | null,
+    bridge_me_id: null as string | null,
   };
+
+  recordBridgeStatus(input: {
+    connected?: boolean;
+    me_id?: string | null;
+    last_jid_type?: string | null;
+    send_ok?: boolean;
+    error?: string | null;
+  }) {
+    this.stats.bridge_last_seen_at = new Date().toISOString();
+    if (typeof input.connected === 'boolean') this.stats.bridge_connected = input.connected;
+    if (input.me_id !== undefined) this.stats.bridge_me_id = input.me_id ? String(input.me_id).slice(-8) : null;
+    if (input.last_jid_type) this.stats.bridge_last_jid_type = input.last_jid_type;
+    if (input.send_ok === true) {
+      this.stats.sent_count += 1;
+      this.stats.last_sent_at = new Date().toISOString();
+      this.stats.bridge_last_send_ok_at = this.stats.last_sent_at;
+      this.stats.bridge_last_error = null;
+    } else if (input.send_ok === false || input.error) {
+      this.stats.bridge_last_error = String(input.error || 'Send failed').slice(0, 260);
+    }
+    return { ok: true };
+  }
 
   constructor(
     private readonly agent: AgentService,
