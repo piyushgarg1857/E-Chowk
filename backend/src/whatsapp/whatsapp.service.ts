@@ -205,8 +205,13 @@ export class WhatsappService {
       text = transcript;
     }
 
-    const rawLid = String(input.wa_lid || '').replace(/@lid$/i, '').replace(/\D/g, '');
     const normalizedFrom = input.from ? this.users.normalizePhone(input.from) : '';
+    const fromDigits = String(input.from || '').replace(/\D/g, '');
+    // Backward-compatible: if an older bridge client sends a 14-15 digit @lid in `from` without `wa_lid`,
+    // treat it as `wa_lid` instead of rejecting with "Valid phone number required."
+    const rawLid =
+      String(input.wa_lid || '').replace(/@lid$/i, '').replace(/\D/g, '') ||
+      (!normalizedFrom && fromDigits.length >= 14 ? fromDigits : '');
 
     let user: any = null;
     if (normalizedFrom) {
