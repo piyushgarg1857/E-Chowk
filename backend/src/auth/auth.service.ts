@@ -40,9 +40,37 @@ export class AuthService implements OnModuleInit {
           created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
         );
       `);
+      await this.userRepository.query(`
+        CREATE UNIQUE INDEX IF NOT EXISTS idx_users_email_lower
+        ON users (LOWER(email))
+        WHERE email IS NOT NULL;
+      `);
     } catch {
       // Non-fatal in unit test environments without live Postgres
     }
+  }
+
+  private async findByEmail(rawEmail?: string | null): Promise<User | null> {
+    const email = (rawEmail || '').trim().toLowerCase();
+    if (!email) return null;
+    const found = await this.userRepository.findOne({ where: { email } });
+    if (found) return found;
+    if (typeof this.userRepository.createQueryBuilder === 'function') {
+      return this.userRepository
+        .createQueryBuilder('u')
+        .where('LOWER(u.email) = :email', { email })
+        .getOne();
+    }
+    return null;
+  }
+
+  private async findByIdentity(email?: string | null, rawPhone?: string | null): Promise<User | null> {
+    const phone = rawPhone ? this.normalizePhone(rawPhone) : '';
+    if (phone) {
+      const byPhone = await this.userRepository.findOne({ where: { phone_number: phone } });
+      if (byPhone) return byPhone;
+    }
+    return this.findByEmail(email);
   }
 
   async sendOtp(phone: string, channel: 'sms' | 'whatsapp' = 'sms') {
@@ -135,16 +163,20 @@ export class AuthService implements OnModuleInit {
       throw new UnauthorizedException('Verified phone number does not match request');
     }
 
-    let user = await this.userRepository.findOne({ where: { phone_number: verifiedPhone } });
+    const fbEmail = fbUser.email ? String(fbUser.email).trim().toLowerCase() : null;
+    let user = await this.findByIdentity(fbEmail, verifiedPhone);
     if (!user) {
       user = this.userRepository.create({
         phone_number: verifiedPhone,
+        ...(fbEmail ? { email: fbEmail } : {}),
         full_name: dto.fullName || 'E-Chowk User',
         role: dto.role === 'employer' ? 'employer' : 'worker',
         registration_source: 'firebase_sms',
         is_available: true,
       });
     } else {
+      if (!user.phone_number) user.phone_number = verifiedPhone;
+      if (!user.email && fbEmail) user.email = fbEmail;
       if (dto.role && user.role !== 'admin') user.role = dto.role === 'employer' ? 'employer' : 'worker';
       if (dto.fullName && (!user.full_name || user.full_name === 'E-Chowk User')) {
         user.full_name = dto.fullName;
@@ -255,7 +287,7 @@ export class AuthService implements OnModuleInit {
       throw new UnauthorizedException('Invalid or expired Email OTP (अमान्य या समाप्त OTP)');
     }
 
-    let user = await this.userRepository.findOne({ where: { email } });
+    let user = await this.findByIdentity(email, null);
     if (!user) {
       const nameGuess = email.split('@')[0]?.replace(/[._-]+/g, ' ') || 'E-Chowk User';
       user = this.userRepository.create({
@@ -265,6 +297,8 @@ export class AuthService implements OnModuleInit {
         registration_source: 'email',
         is_available: true,
       });
+    } else if (!user.email) {
+      user.email = email;
     }
     user.phone_verified_at = new Date();
     user.last_seen_at = new Date();
@@ -300,19 +334,25 @@ export class AuthService implements OnModuleInit {
     }
 
     const email = String(fbUser.email).trim().toLowerCase();
+    const fbPhone = fbUser.phoneNumber ? this.normalizePhone(String(fbUser.phoneNumber)) : '';
     const displayName = String(fbUser.displayName || '').trim() || email.split('@')[0] || 'E-Chowk User';
 
-    let user = await this.userRepository.findOne({ where: { email } });
+    let user = await this.findByIdentity(email, fbPhone || null);
     if (!user) {
       user = this.userRepository.create({
         email,
+        ...(fbPhone ? { phone_number: fbPhone } : {}),
         full_name: displayName,
         role: dto.role || 'worker',
         registration_source: 'google',
         is_available: true,
       });
-    } else if (!user.full_name || user.full_name === 'E-Chowk User') {
-      user.full_name = displayName;
+    } else {
+      if (!user.email) user.email = email;
+      if (!user.phone_number && fbPhone) user.phone_number = fbPhone;
+      if (!user.full_name || user.full_name === 'E-Chowk User') {
+        user.full_name = displayName;
+      }
     }
 
     user.phone_verified_at = new Date();
@@ -343,19 +383,16 @@ export class AuthService implements OnModuleInit {
   }
 
   private normalizePhone(phone: string) {
-    const digits = (phone || '').replace(/\D/g, '');
+    const raw = (phone || '').trim();
+    if (!raw || raw.includes('@lid')) return '';
+    const digits = raw.replace(/\D/g, '');
     if (!digits) return '';
     if (digits.length === 10) return '+91' + digits;
-    if (digits.startsWith('91') && digits.length >= 12) {
-      return '+91' + digits.slice(-10);
-    }
-    if (digits.length === 11 && digits.startsWith('1')) {
-      return '+' + digits;
-    }
-    if (digits.length >= 10) {
-      return '+91' + digits.slice(-10);
-    }
-    return '+' + digits;
+    if (digits.length === 12 && digits.startsWith('91')) return '+' + digits;
+    if (digits.length === 11 && digits.startsWith('1')) return '+' + digits;
+    if (digits.length === 11 && digits.startsWith('0')) return '+91' + digits.slice(1);
+    if (digits.length >= 10 && digits.length <= 13) return '+' + digits;
+    return '';
   }
 
   private publicUser(user: User) {
