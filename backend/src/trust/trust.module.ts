@@ -10,5 +10,6 @@ import { TrustService } from './trust.service';
   imports: [TypeOrmModule.forFeature([Rating, Job, JobApplication])],
   controllers: [TrustController],
   providers: [TrustService],
+  exports: [TrustService],
 })
 export class TrustModule {}

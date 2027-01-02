@@ -1,14 +1,53 @@
-import { Controller, Post, Req, Res } from '@nestjs/common';
-import { AgentService } from '../agent/agent.service';
+import { Body, Controller, Get, Post, Query, Req, Res, UseGuards } from '@nestjs/common';
 import * as TwilioSDK from 'twilio';
-import { UseGuards } from '@nestjs/common';
+import { AgentService } from '../agent/agent.service';
 import { TwilioSignatureGuard } from '../voice/twilio-signature.guard';
+import { WhatsappService } from './whatsapp.service';
+
 const twilio = (TwilioSDK as any).default || TwilioSDK;
 
 @Controller('whatsapp')
 export class WhatsappController {
-  constructor(private readonly agent: AgentService) {}
+  constructor(
+    private readonly agent: AgentService,
+    private readonly whatsapp: WhatsappService,
+  ) {}
 
+  @Get('status')
+  status() {
+    const baseUrl = (process.env.PUBLIC_BASE_URL || 'https://api.15-207-205-202.sslip.io').replace(/\/$/, '');
+    return {
+      success: true,
+      provider: 'meta_cloud_api',
+      configured: this.whatsapp.isConfigured,
+      webhook_url: `${baseUrl}/whatsapp/webhook`,
+      verify_token_configured: Boolean(this.whatsapp.verifyToken),
+    };
+  }
+
+  // Meta WhatsApp Cloud API Webhook Verification
+  @Get('webhook')
+  verifyWebhook(
+    @Query('hub.mode') mode: string,
+    @Query('hub.verify_token') token: string,
+    @Query('hub.challenge') challenge: string,
+    @Res() res: any,
+  ) {
+    if (mode === 'subscribe' && this.whatsapp.verifyToken && token === this.whatsapp.verifyToken) {
+      return res.status(200).send(challenge);
+    }
+    return res.status(403).send('Forbidden');
+  }
+
+  // Meta WhatsApp Cloud API Incoming Messages & Button/List/Voice Events
+  @Post('webhook')
+  webhook(@Body() body: any, @Res() res: any) {
+    // Always ACK immediately with 200 so Meta never retries slow AI/STT turns
+    res.status(200).json({ received: true });
+    void this.whatsapp.handleWebhookPayload(body);
+  }
+
+  // Legacy Twilio WhatsApp webhook (kept for compatibility)
   @Post('incoming')
   @UseGuards(TwilioSignatureGuard)
   async incoming(@Req() req: any, @Res() res: any) {

@@ -10,5 +10,6 @@ import { User } from '../auth/user.entity';
   imports: [TypeOrmModule.forFeature([Payment, Job, User])],
   controllers: [PaymentsController],
   providers: [PaymentsService],
+  exports: [PaymentsService],
 })
 export class PaymentsModule {}
