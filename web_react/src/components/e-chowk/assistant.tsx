@@ -36,6 +36,7 @@ import {
 import { Tool, ToolHeader, ToolContent } from "@/components/ai-elements/tool";
 import { Shimmer } from "@/components/ai-elements/shimmer";
 import { useDemo } from "@/lib/e-chowk/store";
+import { api } from "@/lib/e-chowk/api";
 import { mockMarketplaceService } from "@/lib/e-chowk/mock-service";
 import {
   AppShell,
@@ -62,6 +63,11 @@ export function VoiceExperience() {
   const [speakerOn, setSpeakerOn] = useState(true);
   const [lastAiReply, setLastAiReply] = useState("");
   const [micPermission, setMicPermission] = useState<"unknown" | "granted" | "denied">("unknown");
+  const [micErrorDetail, setMicErrorDetail] = useState<string>("");
+  const [isRecordingFallback, setIsRecordingFallback] = useState(false);
+  const mediaRecorderRef = useRef<MediaRecorder | null>(null);
+  const mediaStreamRef = useRef<MediaStream | null>(null);
+  const audioChunksRef = useRef<Blob[]>([]);
   const callStateRef = useRef(callState);
   const isMutedRef = useRef(isMuted);
   const speakerOnRef = useRef(speakerOn);
@@ -208,20 +214,149 @@ export function VoiceExperience() {
     }, delayMs);
   };
 
+  const describeMicError = (err: unknown): string => {
+    const e = err as { name?: string; message?: string };
+    const name = String(e?.name || "");
+    if (name === "NotAllowedError" || name === "PermissionDeniedError") {
+      return "माइक्रोफ़ोन permission बंद है। Android में: Phone Settings → Apps → E-Chowk → Permissions → Microphone → Allow करें। Browser में: Address bar के 🔒 icon से Microphone Allow करें।";
+    }
+    if (name === "NotFoundError" || name === "DevicesNotFoundError") {
+      return "इस डिवाइस पर कोई माइक्रोफ़ोन नहीं मिला। कृपया headset/mic जांचें।";
+    }
+    if (name === "NotReadableError" || name === "TrackStartError") {
+      return "माइक्रोफ़ोन अभी किसी दूसरी app (जैसे Phone Call / Recorder) में व्यस्त है। उसे बंद करके दोबारा कोशिश करें।";
+    }
+    if (name === "SecurityError") {
+      return "माइक्रोफ़ोन के लिए सुरक्षित (HTTPS) कनेक्शन ज़रूरी है।";
+    }
+    return `माइक्रोफ़ोन चालू नहीं हो पाया (${name || e?.message || "Unknown error"})। कृपया Settings में जाकर E-Chowk को Microphone अनुमति दें।`;
+  };
+
   const requestMicPermission = async (): Promise<boolean> => {
     if (typeof navigator === "undefined" || !navigator.mediaDevices?.getUserMedia) {
-      return true; // fallback to SpeechRecognition directly
+      setMicErrorDetail(
+        "इस डिवाइस के WebView/ब्राउज़र में माइक्रोफ़ोन API उपलब्ध नहीं है। आप नीचे लिखकर भी चैट कर सकते हैं।",
+      );
+      return false;
     }
     try {
       const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
       stream.getTracks().forEach((t) => t.stop());
       setMicPermission("granted");
+      setMicErrorDetail("");
       return true;
-    } catch {
+    } catch (err) {
+      const detail = describeMicError(err);
       setMicPermission("denied");
-      toast.error(
-        "Microphone permission blocked · कृपया ब्राउज़र/फ़ोन सेटिंग्स में माइक की अनुमति दें।",
-      );
+      setMicErrorDetail(detail);
+      toast.error(detail);
+      return false;
+    }
+  };
+
+  const stopMediaRecording = () => {
+    const rec = mediaRecorderRef.current;
+    if (rec && rec.state !== "inactive") {
+      try {
+        rec.stop();
+      } catch {
+        // ignore
+      }
+    }
+    if (mediaStreamRef.current) {
+      mediaStreamRef.current.getTracks().forEach((t) => t.stop());
+      mediaStreamRef.current = null;
+    }
+    setIsRecordingFallback(false);
+  };
+
+  const startMediaRecordingFallback = async (): Promise<boolean> => {
+    if (typeof navigator === "undefined" || !navigator.mediaDevices?.getUserMedia) {
+      const msg = "इस डिवाइस में माइक्रोफ़ोन recording उपलब्ध नहीं है। कृपया लिखकर संदेश भेजें।";
+      setMicErrorDetail(msg);
+      toast.error(msg);
+      return false;
+    }
+    if (typeof MediaRecorder === "undefined") {
+      const msg = "इस Android WebView में MediaRecorder support नहीं है। कृपया Android System WebView अपडेट करें या नीचे लिखकर बोलें।";
+      setMicErrorDetail(msg);
+      toast.error(msg);
+      return false;
+    }
+    try {
+      const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+      mediaStreamRef.current = stream;
+      audioChunksRef.current = [];
+      const mimeType = MediaRecorder.isTypeSupported("audio/webm")
+        ? "audio/webm"
+        : MediaRecorder.isTypeSupported("audio/mp4")
+          ? "audio/mp4"
+          : "";
+      const recorder = mimeType ? new MediaRecorder(stream, { mimeType }) : new MediaRecorder(stream);
+      mediaRecorderRef.current = recorder;
+
+      recorder.ondataavailable = (ev) => {
+        if (ev.data && ev.data.size > 0) audioChunksRef.current.push(ev.data);
+      };
+
+      recorder.onstop = async () => {
+        const chunks = audioChunksRef.current;
+        audioChunksRef.current = [];
+        const finalMime = recorder.mimeType || mimeType || "audio/webm";
+        if (mediaStreamRef.current) {
+          mediaStreamRef.current.getTracks().forEach((t) => t.stop());
+          mediaStreamRef.current = null;
+        }
+        setIsRecordingFallback(false);
+        setIsListening(false);
+        if (!chunks.length) {
+          toast.info("आवाज़ रिकॉर्ड नहीं हुई। माइक दबाकर थोड़ा तेज़ बोलें।");
+          return;
+        }
+        const blob = new Blob(chunks, { type: finalMime });
+        if (!live) {
+          toast.info("Voice recording के लिए पहले लॉगिन करें या नीचे लिखें।");
+          return;
+        }
+        try {
+          setIsProcessing(true);
+          isProcessingRef.current = true;
+          const b64 = await new Promise<string>((resolve, reject) => {
+            const reader = new FileReader();
+            reader.onloadend = () => resolve(String(reader.result || ""));
+            reader.onerror = () => reject(new Error("Read failed"));
+            reader.readAsDataURL(blob);
+          });
+          const res = await api.transcribeVoice(b64, finalMime);
+          setIsProcessing(false);
+          isProcessingRef.current = false;
+          if (res?.text?.trim()) {
+            setMicErrorDetail("");
+            await handleSendRef.current(res.text.trim());
+          } else {
+            toast.info("आवाज़ साफ़ समझ नहीं आई। कृपया दोबारा बोलें या लिखकर भेजें।");
+          }
+        } catch (err) {
+          setIsProcessing(false);
+          isProcessingRef.current = false;
+          const msg = err instanceof Error ? err.message : "Transcription failed";
+          setMicErrorDetail(`आवाज़ text में बदलने में दिक्कत आई: ${msg}`);
+          toast.error("आवाज़ प्रोसेस नहीं हो पाई। कृपया दोबारा कोशिश करें।");
+        }
+      };
+
+      recorder.start();
+      setMicPermission("granted");
+      setMicErrorDetail("");
+      setIsRecordingFallback(true);
+      setIsListening(true);
+      toast.info("🎙️ सुन रहा हूँ… बोलकर दोबारा माइक दबाएं (Stop & Send)");
+      return true;
+    } catch (err) {
+      const detail = describeMicError(err);
+      setMicPermission("denied");
+      setMicErrorDetail(detail);
+      toast.error(detail);
       return false;
     }
   };
@@ -319,11 +454,16 @@ export function VoiceExperience() {
       // eslint-disable-next-line @typescript-eslint/no-explicit-any
       recognition.onerror = (event: any) => {
         setIsListening(false);
-        if (event.error === "not-allowed" || event.error === "service-not-allowed") {
+        if (event.error === "service-not-allowed") {
+          void startMediaRecordingFallback();
+          return;
+        }
+        if (event.error === "not-allowed") {
           setMicPermission("denied");
-          toast.error(
-            "Microphone access denied · कृपया ब्राउज़र में माइक की अनुमति (Allow) चालू करें।",
-          );
+          const msg =
+            "माइक्रोफ़ोन permission बंद है। Android में: Settings → Apps → E-Chowk → Permissions → Microphone → Allow करें। Browser में: 🔒 icon से Microphone Allow करें।";
+          setMicErrorDetail(msg);
+          toast.error(msg);
           return;
         }
         if (event.error === "no-speech") {
@@ -644,6 +784,11 @@ export function VoiceExperience() {
   handleSendRef.current = handleSend;
 
   const toggleListen = () => {
+    if (isRecordingFallback) {
+      stopMediaRecording();
+      setIsListening(false);
+      return;
+    }
     if (isListening) {
       if (recognitionRef.current) {
         try {
@@ -659,19 +804,23 @@ export function VoiceExperience() {
     } else {
       stopSpeaking();
       setTranscript("");
-      if (recognitionRef.current) {
-        void requestMicPermission().then((ok) => {
-          if (!ok) return;
-          try {
-            finalTranscriptRef.current = "";
-            recognitionRef.current.start();
-          } catch {
-            toast.info("Microphone ready · माइक तैयार है, साफ़ बोलें।");
-          }
-        });
-      } else {
-        toast.info("Voice input unavailable · नीचे हिंदी या अंग्रेज़ी में लिखें।");
+      setMicErrorDetail("");
+      const ua = typeof navigator !== "undefined" ? navigator.userAgent : "";
+      const isAndroidWebView = /;\s*wv\)/i.test(ua) || (/\bAndroid\b/i.test(ua) && /\bVersion\/\d/i.test(ua));
+      if (!recognitionRef.current || isAndroidWebView) {
+        // Android WebView often lacks working Google SpeechRecognition — use native MediaRecorder + Whisper STT!
+        void startMediaRecordingFallback();
+        return;
       }
+      void requestMicPermission().then((ok) => {
+        if (!ok) return;
+        try {
+          finalTranscriptRef.current = "";
+          recognitionRef.current.start();
+        } catch {
+          void startMediaRecordingFallback();
+        }
+      });
     }
   };
 
@@ -702,6 +851,37 @@ export function VoiceExperience() {
             )}
           </div>
         </div>
+
+        {/* ─── Microphone Diagnostic Banner (shows exact OS/permission reason if blocked) ─── */}
+        {micErrorDetail && (
+          <div className="mb-4 rounded-xl border border-rose-300 bg-rose-50 px-4 py-3 text-sm text-rose-950 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2">
+            <div className="flex items-start gap-2">
+              <MicOff className="h-4 w-4 shrink-0 mt-0.5 text-rose-600" />
+              <div>
+                <strong className="block text-xs uppercase tracking-wide text-rose-800">
+                  Microphone Diagnostic · माइक समस्या
+                </strong>
+                <span className="text-xs leading-snug">{micErrorDetail}</span>
+              </div>
+            </div>
+            <div className="flex items-center gap-2 shrink-0">
+              <Button
+                size="sm"
+                variant="outline"
+                onClick={() => void requestMicPermission()}
+              >
+                Retry Mic
+              </Button>
+              <Button
+                size="sm"
+                variant="ghost"
+                onClick={() => setMicErrorDetail("")}
+              >
+                Hide
+              </Button>
+            </div>
+          </div>
+        )}
 
         {/* ─── Real Phone-Call Style AI Helpline Card ─── */}
         {callState === "idle" && (

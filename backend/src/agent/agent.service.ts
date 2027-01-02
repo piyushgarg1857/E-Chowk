@@ -197,6 +197,17 @@ export class AgentService {
     return `${name} जी, आपकी प्रोफ़ाइल: ${roleLabel}, काम: ${skill}, शहर: ${loc}, और दैनिक मजदूरी: ${wage}।`;
   }
 
+  private buildJobsFallbackReply(openJobs: any[]): string {
+    if (!openJobs.length) {
+      return 'अभी डेटाबेस में कोई खुला काम उपलब्ध नहीं है। थोड़ी देर बाद दोबारा जांचें।';
+    }
+    const items = openJobs.slice(0, 4).map(
+      (j, i) =>
+        `${i + 1}. ${j.required_skill} का काम ${j.location} में, ${j.offered_wage || 0} रुपये प्रति दिन`,
+    );
+    return `अभी ई-चौक पर ${openJobs.length} खुले काम उपलब्ध हैं: ${items.join('; ')}। किस काम के लिए आवेदन करना है?`;
+  }
+
   async chat(userId: string, message: string, channel = 'app', sessionId?: string) {
     if (!process.env.GEMINI_API_KEY?.trim() && !process.env.GROQ_API_KEY?.trim()) {
       throw new BadRequestException('AI service is not configured');
@@ -217,6 +228,24 @@ export class AgentService {
       currentUserProfile = null;
     }
 
+    // Always inject REAL live open jobs & user's own work from PostgreSQL so AI never hallucinates "no jobs"
+    let openJobs: any[] = [];
+    let ownJobsSummary: any[] = [];
+    try {
+      openJobs = await this.jobs.search({ limit: 15 });
+    } catch {
+      openJobs = [];
+    }
+    try {
+      if (currentUserProfile?.role === 'employer') {
+        ownJobsSummary = await this.jobs.mine(userId);
+      } else {
+        ownJobsSummary = await this.jobs.myWork(userId);
+      }
+    } catch {
+      ownJobsSummary = [];
+    }
+
     let session = await this.sessions.findOne({
       where: sessionId ? { id: sessionId, user_id: userId } : { user_id: userId, channel },
       order: { updated_at: 'DESC' },
@@ -226,7 +255,7 @@ export class AgentService {
       : [];
     // Only keep clean user/assistant text turns so broken tool chains never cause 400/500 errors
     const recentTurns = this.cleanTextHistory(rawHistory);
-    const sysPrompt = this.systemPrompt(currentUserProfile, channel);
+    const sysPrompt = this.systemPrompt(currentUserProfile, channel, openJobs, ownJobsSummary);
     const history: ChatMessage[] = [{ role: 'system', content: sysPrompt }, ...recentTurns];
 
     if (!session) {
@@ -242,10 +271,13 @@ export class AgentService {
     for (let step = 0; step < 3; step++) {
       const assistant = await this.callLlm(history);
       if (!assistant) {
+        const isJobQuery = /job|jobs|kaam|काम|नौकरी|vacancy|available|उपलब्ध|dhundo|खोज|दिखा|list/i.test(cleaned);
         const isProfileQuery = /profile|प्रोफाइल|प्रोफ़ाइल|wage|मजदूरी|दिहाड़ी|मेरी जानकारी|details/i.test(cleaned);
-        const fallbackReply = isProfileQuery
-          ? this.buildProfileFallbackReply(currentUserProfile)
-          : 'माफ़ कीजिए, अभी AI सर्वर थोड़ा व्यस्त है। कृपया 5 सेकंड बाद दोबारा बोलें या लिखें।';
+        const fallbackReply = isJobQuery
+          ? this.buildJobsFallbackReply(openJobs)
+          : isProfileQuery
+            ? this.buildProfileFallbackReply(currentUserProfile)
+            : 'माफ़ कीजिए, अभी AI सर्वर थोड़ा व्यस्त है। कृपया 5 सेकंड बाद दोबारा बोलें या लिखें।';
         const savedHistory = this.cleanTextHistory([...recentTurns, { role: 'user', content: cleaned }, { role: 'assistant', content: fallbackReply }]);
         session.messages = savedHistory;
         session.last_message_at = new Date();
@@ -399,8 +431,27 @@ export class AgentService {
       case 'set_user_role': return this.users.setRole(userId, args.role);
       case 'update_availability': return this.users.update(userId, { is_available: args.is_available });
       case 'search_jobs': {
-        if (args.skill) args.skill = this.normalizeSkill(args.skill);
-        return this.jobs.search(args);
+        const normSkill = args.skill ? this.normalizeSkill(args.skill) : undefined;
+        const limit = args.limit ? Math.min(20, Number(args.limit)) : 10;
+        let rows = await this.jobs.search({
+          skill: normSkill,
+          location: args.location,
+          limit,
+        });
+        if (!rows.length && normSkill && args.location) {
+          rows = await this.jobs.search({ skill: normSkill, limit });
+        }
+        if (!rows.length && (normSkill || args.location)) {
+          const allOpen = await this.jobs.search({ limit });
+          if (allOpen.length) {
+            return {
+              exact_match: false,
+              note: `Exact filter (${normSkill || 'any'} / ${args.location || 'any'}) had 0 matches, so returning all ${allOpen.length} currently open jobs.`,
+              jobs: allOpen,
+            };
+          }
+        }
+        return rows;
       }
       case 'get_job': return this.jobs.get(args.job_id);
       case 'get_application_status': return this.jobs.applicationStatus(userId, args.job_id);
@@ -424,10 +475,11 @@ export class AgentService {
     }
   }
 
-  private systemPrompt(user?: any, channel = 'app') {
+  private systemPrompt(user?: any, channel = 'app', openJobs: any[] = [], ownJobs: any[] = []) {
     const profileLines = user
       ? [
           `Name: ${user.full_name || 'Not set'}`,
+          `Phone: ${user.phone_number || 'Not set'}`,
           `Role: ${user.role || 'worker'}`,
           `Skill: ${user.skill_category || 'Not set'}`,
           `Location: ${user.current_location || 'Not set'}`,
@@ -436,31 +488,57 @@ export class AgentService {
         ].join('\n')
       : 'Not loaded';
 
+    const openJobsBlock = openJobs.length
+      ? openJobs
+          .slice(0, 12)
+          .map(
+            (j, idx) =>
+              `${idx + 1}. [id=${j.id}] Skill=${j.required_skill}, Location=${j.location}, Wage=${j.offered_wage || 0} rupees/day, Duration=${j.duration_days || 1} day(s), Status=${j.status}${j.description ? `, Note=${String(j.description).slice(0, 80)}` : ''}`,
+          )
+          .join('\n')
+      : 'None (0 open jobs in PostgreSQL right now)';
+
+    const ownJobsBlock = ownJobs.length
+      ? ownJobs
+          .slice(0, 8)
+          .map(
+            (j, idx) =>
+              `${idx + 1}. [id=${j.id}] Skill=${j.required_skill}, Location=${j.location}, Wage=${j.offered_wage || 0} rupees/day, Status=${j.status}`,
+          )
+          .join('\n')
+      : 'None';
+
     return `You are E-Chowk's official Hindi/Hinglish AI voice and chat assistant for India's skilled workforce marketplace (connecting Workers like Electrician, Plumber, Carpenter, Painter, Mason, Driver, Helper, Welder, Mechanic, Cleaner with Employers).
 
 LANGUAGE & VOICE STYLE:
 - Match the user's language naturally: simple spoken Hindi in Devanagari if user speaks Hindi, clean Hinglish if Hinglish, simple English if English.
-- Keep responses SHORT, clear, warm, and practical (1–2 crisp sentences for voice calls, 2–3 max for chat).
+- Keep responses SHORT, clear, warm, and practical (1–2 crisp sentences for voice calls, 2–4 max for chat).
 - DO NOT use emojis, markdown symbols (*, #, **, \`, bullets), or raw JSON in your reply because your text is read aloud word-for-word by Text-to-Speech. Write rupees clearly (e.g., "850 रुपये प्रति दिन").
 - Channel: ${channel}.
 
 CURRENT LOGGED-IN USER (REAL DATABASE PROFILE):
 ${profileLines}
 
+LIVE OPEN JOBS IN DATABASE (REAL-TIME FROM POSTGRESQL — ALWAYS USE THIS):
+${openJobsBlock}
+
+USER'S OWN POSTED/ASSIGNED JOBS:
+${ownJobsBlock}
+
 SCOPE & OFF-TOPIC GUARDRAILS (STRICT):
 - ONLY help with E-Chowk objectives: worker/employer registration & profile updates, finding jobs, applying for jobs, posting jobs, hiring workers, job status (start/complete), availability, wages, ratings, and Digital Khata payments.
 - If the user asks ANYTHING unrelated / faltu / off-topic (movies, cricket, jokes, songs, politics, coding, homework, weather, recipes, general trivia, or abusive/nonsense text), politely decline in ONE short sentence and bring them back to E-Chowk.
   Example: "मैं सिर्फ़ ई-चौक के काम, प्रोफ़ाइल और कामगार खोजने में मदद कर सकता हूँ। बताइए, आपको काम चाहिए या कामगार?"
-- NEVER pretend to know things outside E-Chowk tools and never invent fake jobs, phone numbers, or wages.
+- NEVER invent fake jobs, phone numbers, or wages. If LIVE OPEN JOBS above has jobs, ALWAYS tell the user about those real jobs clearly with skill, location, and daily wage! Do NOT say "कोई जॉब उपलब्ध नहीं है" when open jobs exist above!
 
 ACTION RULES:
-1. The CURRENT LOGGED-IN USER profile above is already fresh from PostgreSQL. Answer profile/wage/location questions directly WITHOUT calling 'get_current_user' (saves time).
+1. The CURRENT LOGGED-IN USER profile AND LIVE OPEN JOBS above are already fresh from PostgreSQL. Answer profile, wage, location, and "available jobs?" questions DIRECTLY using the real data above without unnecessary extra tool calls!
 2. NEVER ask "Are you a worker or employer?" if their Role is already known above, unless they ask to switch.
-2. When the user shares or updates their name, skill, city, daily wage, or availability, immediately call 'update_worker_profile'.
-3. Normalize skills to standard English: Carpenter, Electrician, Plumber, Painter, Mason, Driver, Helper, Welder, Mechanic, Cleaner.
-4. Normalize locations cleanly (e.g., Jaipur, Delhi, Mumbai, Mansarovar, Jaipur).
-5. For consequential actions (apply_for_job, create_job, decide_application, start_job, complete_job), summarize clearly and ask explicit confirmation first; only call with confirmed=true after user confirms.
-6. If information is missing, ask only ONE clear question at a time.
+3. When the user shares or updates their name, skill, city, daily wage, or availability, immediately call 'update_worker_profile'.
+4. Normalize skills to standard English: Carpenter, Electrician, Plumber, Painter, Mason, Driver, Helper, Welder, Mechanic, Cleaner.
+5. Normalize locations cleanly (e.g., Jaipur, Delhi, Mumbai, Mansarovar, Jaipur).
+6. For consequential actions (apply_for_job, create_job, decide_application, start_job, complete_job), use the exact job id from above, summarize clearly, and ask explicit confirmation first; only call with confirmed=true after user confirms.
+7. If information is missing, ask only ONE clear question at a time.
 `;
   }
 }

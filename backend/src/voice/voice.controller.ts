@@ -34,6 +34,56 @@ export class VoiceController {
     private readonly agent: AgentService,
   ) {}
 
+  @Post('transcribe')
+  @UseGuards(AuthGuard)
+  @HttpCode(200)
+  async transcribeAudio(
+    @Body() body: { audio_base64?: string; mime_type?: string },
+    @Res() res: any,
+  ) {
+    const raw = String(body?.audio_base64 || '').trim();
+    if (!raw) {
+      return res.status(400).json({ success: false, message: 'Audio data is required' });
+    }
+    const groqKey = process.env.GROQ_API_KEY?.trim();
+    if (!groqKey) {
+      return res.status(503).json({ success: false, message: 'Speech transcription service not configured' });
+    }
+    try {
+      const cleanB64 = raw.includes(',') ? raw.split(',')[1] : raw;
+      const buffer = Buffer.from(cleanB64, 'base64');
+      if (!buffer.length) {
+        return res.status(400).json({ success: false, message: 'Empty audio recording' });
+      }
+      const mime = String(body?.mime_type || 'audio/webm').split(';')[0];
+      const ext = mime.includes('mp4') || mime.includes('m4a')
+        ? 'm4a'
+        : mime.includes('ogg')
+          ? 'ogg'
+          : mime.includes('wav')
+            ? 'wav'
+            : 'webm';
+      const form = new FormData();
+      form.append('file', new Blob([new Uint8Array(buffer)], { type: mime }), `voice.${ext}`);
+      form.append('model', 'whisper-large-v3-turbo');
+      form.append('language', 'hi');
+
+      const sttRes = await fetch('https://api.groq.com/openai/v1/audio/transcriptions', {
+        method: 'POST',
+        headers: { Authorization: `Bearer ${groqKey}` },
+        body: form,
+      });
+      if (!sttRes.ok) {
+        const errText = await sttRes.text().catch(() => '');
+        return res.status(502).json({ success: false, message: `STT failed (${sttRes.status}): ${errText.slice(0, 140)}` });
+      }
+      const stt: any = await sttRes.json();
+      return res.json({ success: true, text: String(stt?.text || '').trim() });
+    } catch (err: any) {
+      return res.status(500).json({ success: false, message: err?.message || 'Transcription failed' });
+    }
+  }
+
   // ─── GET: Fetch all registered workers (for Employer Screen) ──────────
   @Get('workers')
   @UseGuards(AuthGuard)

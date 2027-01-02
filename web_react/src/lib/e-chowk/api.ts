@@ -303,6 +303,11 @@ export const api = {
   matchingJobs: async (limit = 20) => list(await request("/matching/jobs?limit=" + encodeURIComponent(limit))).map(toJob),
   matchingWorkersForJob: async (jobId: string) => list(await request("/matching/jobs/" + encodeURIComponent(jobId) + "/workers")).map((w) => ({ ...toUser(w), role: "worker" as Role })),
   agentMessage: (message: string) => request<{ reply: string; session_id: string }>("/agent/message", { method: "POST", body: { message } }),
+  transcribeVoice: (audio_base64: string, mime_type: string) =>
+    request<{ success: boolean; text: string }>("/voice/transcribe", {
+      method: "POST",
+      body: { audio_base64, mime_type },
+    }),
   agentSessionMessage: (sessionId: string, message: string) => request<{ reply: string; session_id: string }>("/agent/sessions/" + encodeURIComponent(sessionId) + "/messages", { method: "POST", body: { message } }),
   payments: async () => list(await request("/payments")),
   createPayment: (body: { job_id: string; payee_id: string; amount: number; provider?: string }) => request<Record<string, unknown>>("/payments", { method: "POST", body }),
