@@ -1,4 +1,4 @@
-import { Body, Controller, Get, Post, Query, Req, Res, UseGuards } from '@nestjs/common';
+import { Body, Controller, Get, Headers, Post, Query, Req, Res, UnauthorizedException, UseGuards } from '@nestjs/common';
 import * as TwilioSDK from 'twilio';
 import { AgentService } from '../agent/agent.service';
 import { TwilioSignatureGuard } from '../voice/twilio-signature.guard';
@@ -46,6 +46,24 @@ export class WhatsappController {
     // Always ACK immediately with 200 so Meta never retries slow AI/STT turns
     res.status(200).json({ received: true });
     void this.whatsapp.handleWebhookPayload(body);
+  }
+
+  // Direct QR-Scan Bridge Endpoint (Baileys running on founder's machine)
+  @Post('bridge/message')
+  async bridgeMessage(
+    @Headers('x-bridge-secret') secret: string,
+    @Body()
+    body: {
+      from: string;
+      text?: string;
+      audio_base64?: string;
+      mime_type?: string;
+    },
+  ) {
+    if (!this.whatsapp.bridgeSecret || secret !== this.whatsapp.bridgeSecret) {
+      throw new UnauthorizedException('Invalid bridge secret');
+    }
+    return this.whatsapp.handleBridgeMessage(body);
   }
 
   // Legacy Twilio WhatsApp webhook (kept for compatibility)

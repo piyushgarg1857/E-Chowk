@@ -54,6 +54,10 @@ export class WhatsappService {
     return process.env.WHATSAPP_VERIFY_TOKEN?.trim() || '';
   }
 
+  get bridgeSecret() {
+    return process.env.WHATSAPP_BRIDGE_SECRET?.trim() || '';
+  }
+
   get isConfigured() {
     return Boolean(this.accessToken && this.phoneNumberId);
   }
@@ -146,6 +150,219 @@ export class WhatsappService {
         },
       },
     });
+  }
+
+  private async transcribeAudioBuffer(buffer: Buffer, mimeType = 'audio/ogg'): Promise<string> {
+    const groqKey = process.env.GROQ_API_KEY?.trim();
+    if (!groqKey || !buffer.length) return '';
+    try {
+      const mime = String(mimeType || 'audio/ogg').split(';')[0];
+      const ext = mime.includes('mp4') ? 'm4a' : mime.includes('mpeg') ? 'mp3' : 'ogg';
+      const form = new FormData();
+      form.append('file', new Blob([new Uint8Array(buffer)], { type: mime }), `voice.${ext}`);
+      form.append('model', 'whisper-large-v3-turbo');
+      form.append('language', 'hi');
+
+      const sttRes = await fetch('https://api.groq.com/openai/v1/audio/transcriptions', {
+        method: 'POST',
+        headers: { Authorization: `Bearer ${groqKey}` },
+        body: form,
+      });
+      if (!sttRes.ok) return '';
+      const stt: any = await sttRes.json();
+      return String(stt?.text || '').trim();
+    } catch (err: any) {
+      this.logger.warn(`Audio buffer STT failed: ${err?.message || err}`);
+      return '';
+    }
+  }
+
+  async handleBridgeMessage(input: {
+    from: string;
+    text?: string;
+    audio_base64?: string;
+    mime_type?: string;
+  }): Promise<{ reply: string; transcript?: string }> {
+    const digits = this.normalizeRecipient(input.from);
+    if (!digits) {
+      return { reply: 'Caller phone number invalid.' };
+    }
+    const phone = `+${digits}`;
+    const user = await this.users.findOrCreateByPhone(phone);
+
+    let text = String(input.text || '').trim();
+    let transcript: string | undefined;
+
+    if (!text && input.audio_base64) {
+      const buf = Buffer.from(input.audio_base64, 'base64');
+      transcript = await this.transcribeAudioBuffer(buf, input.mime_type || 'audio/ogg');
+      if (!transcript) {
+        return {
+          reply: 'माफ़ कीजिए, आपकी आवाज़ साफ़ समझ नहीं आई। कृपया दोबारा बोलकर या लिखकर भेजें।',
+        };
+      }
+      text = transcript;
+    }
+
+    if (!text) {
+      return { reply: this.formatBridgeMenu(user) };
+    }
+
+    this.stats.received_count += 1;
+    this.stats.last_received_at = new Date().toISOString();
+    this.stats.last_from = digits.slice(-4);
+    this.stats.last_type = transcript ? 'bridge_voice' : 'bridge_text';
+
+    // Friendly menu on greeting
+    if (/^(hi|hello|hey|namaste|menu|start|help|0|नमस्ते|मेनू|शुरू)$/i.test(text)) {
+      return { reply: this.formatBridgeMenu(user), transcript };
+    }
+
+    // Quick numbered shortcuts for ultra-fast WhatsApp usability
+    if (/^(1|jobs|kaam khoje|काम खोजें)$/i.test(text)) {
+      const openJobs: any[] = await this.jobs.search({ limit: 5 });
+      if (!openJobs.length) {
+        return { reply: 'अभी कोई खुला काम उपलब्ध नहीं है। थोड़ी देर बाद "1" लिखकर जांचें।', transcript };
+      }
+      const lines = openJobs.map(
+        (j, idx) =>
+          `${idx + 1}. *${j.required_skill}* — ${j.location} (₹${j.offered_wage || 0}/दिन, ${j.duration_days || 1} दिन)`,
+      );
+      return {
+        reply:
+          `📋 *खुले काम (E-Chowk):*\n${lines.join('\n')}\n\n` +
+          `Apply करने के लिए लिखें: *apply 1* (या 2, 3...)`,
+        transcript,
+      };
+    }
+
+    const applyMatch = text.match(/^apply\s+(\d+)$/i);
+    if (applyMatch) {
+      const idx = Number(applyMatch[1]) - 1;
+      const openJobs: any[] = await this.jobs.search({ limit: 5 });
+      const target = openJobs[idx];
+      if (!target) {
+        return { reply: 'यह जॉब नंबर सही नहीं है। कृपया पहले *1* लिखकर लिस्ट देखें।', transcript };
+      }
+      if (user.role !== 'worker') {
+        return { reply: 'सिर्फ़ कारीगर (Worker) अकाउंट से ही Apply किया जा सकता है। रोल बदलने के लिए *switch* लिखें।', transcript };
+      }
+      await this.jobs.apply(user.id, target.id);
+      return {
+        reply: `✅ *आवेदन भेज दिया गया!*\nकाम: *${target.required_skill}* (${target.location}) — ₹${target.offered_wage || 0}/दिन`,
+        transcript,
+      };
+    }
+
+    if (/^(2|my work|mera kaam|मेरा काम)$/i.test(text)) {
+      if (user.role === 'employer') {
+        const myJobs: any[] = await this.jobs.mine(user.id);
+        if (!myJobs.length) {
+          return {
+            reply: 'आपने अभी कोई काम पोस्ट नहीं किया है। सीधे लिखें: *"कल जयपुर में 1 इलेक्ट्रीशियन चाहिए 800 रुपये"*',
+            transcript,
+          };
+        }
+        const lines = myJobs
+          .slice(0, 5)
+          .map((j, i) => `${i + 1}. *${j.required_skill}* (${j.location}) — ₹${j.offered_wage || 0} [${j.status}]`);
+        return { reply: `📋 *आपकी पोस्ट की गई जॉब्स:*\n${lines.join('\n')}`, transcript };
+      }
+      const assigned: any[] = await this.jobs.myWork(user.id);
+      if (!assigned.length) {
+        return { reply: 'अभी आपके पास कोई असाइन किया हुआ काम नहीं है। नया काम देखने के लिए *1* लिखें।', transcript };
+      }
+      const active = assigned[0];
+      const actionHint =
+        active.status === 'assigned'
+          ? '\n\nकाम शुरू करने के लिए लिखें: *start*'
+          : active.status === 'in_progress'
+            ? '\n\nकाम पूरा होने पर लिखें: *complete*'
+            : '';
+      return {
+        reply:
+          `📌 *${active.required_skill}* (${active.location})\n` +
+          `💰 ₹${active.offered_wage || 0}/दिन · स्थिति: *${active.status}*${actionHint}`,
+        transcript,
+      };
+    }
+
+    if (/^(start|शुरू)$/i.test(text)) {
+      const assigned: any[] = await this.jobs.myWork(user.id);
+      const target = assigned.find((j) => j.status === 'assigned');
+      if (!target) return { reply: 'कोई assigned काम नहीं मिला जिसे शुरू किया जा सके।', transcript };
+      await this.jobs.start(user.id, target.id);
+      return { reply: `🚀 *${target.required_skill}* का काम शुरू हो गया! पूरा होने पर *complete* लिखें।`, transcript };
+    }
+
+    if (/^(complete|done|पूरा)$/i.test(text)) {
+      const assigned: any[] = await this.jobs.myWork(user.id);
+      const target = assigned.find((j) => j.status === 'in_progress');
+      if (!target) return { reply: 'कोई in-progress काम नहीं मिला जिसे पूरा मार्क किया जा सके।', transcript };
+      await this.jobs.complete(user.id, target.id);
+      return { reply: `🎉 शाबाश! *${target.required_skill}* का काम पूरा (Completed) मार्क हो गया।`, transcript };
+    }
+
+    if (/^(3|khata|digital khata|खाता)$/i.test(text)) {
+      const [payRows, ratingSummary] = await Promise.all([
+        this.payments.listForUser(user.id).catch(() => []),
+        this.trust.summary(user.id).catch(() => ({ rating_count: 0, average_rating: 0 })),
+      ]);
+      const paidTotal = payRows
+        .filter((p: any) => ['paid', 'confirmed'].includes(String(p.status).toLowerCase()))
+        .reduce((s: number, p: any) => s + (Number(p.amount) || 0), 0);
+      const pendingCount = payRows.filter((p: any) => String(p.status).toLowerCase() === 'pending').length;
+      const ratingText =
+        ratingSummary.rating_count > 0
+          ? `${Number(ratingSummary.average_rating).toFixed(1)}/5 (${ratingSummary.rating_count})`
+          : 'अभी कोई रेटिंग नहीं';
+      return {
+        reply:
+          `📒 *E-Chowk Digital Khata*\n` +
+          `💰 कुल भुगतान (Paid): ₹${paidTotal}\n` +
+          `⏳ लंबित (Pending): ${pendingCount}\n` +
+          `⭐ रेटिंग: ${ratingText}\n\n` +
+          `https://echowk.15-207-205-202.sslip.io/history`,
+        transcript,
+      };
+    }
+
+    if (/^(4|switch|role)$/i.test(text)) {
+      if (user.role === 'admin') {
+        return { reply: 'Admin रोल WhatsApp से नहीं बदला जा सकता।', transcript };
+      }
+      const nextRole = user.role === 'employer' ? 'worker' : 'employer';
+      const updated = await this.users.setRole(user.id, nextRole);
+      return { reply: this.formatBridgeMenu(updated), transcript };
+    }
+
+    // Natural Hindi/Hinglish AI conversation via Gemini 3.1 Flash Lite + Groq fallback
+    const aiRes = await this.agent.chatForPhone(phone, text, 'whatsapp');
+    const prefix = transcript ? `🎙️ _"${transcript}"_\n\n` : '';
+    return { reply: `${prefix}${aiRes.reply || 'जी, बताइए कैसे मदद करूँ?'}`, transcript };
+  }
+
+  private formatBridgeMenu(user: any): string {
+    const name = user?.full_name ? ` ${user.full_name.split(' ')[0]}` : '';
+    const isEmployer = user?.role === 'employer';
+    if (isEmployer) {
+      return (
+        `🙏 *नमस्ते${name}! E-Chowk (नियोक्ता)* में आपका स्वागत है।\n\n` +
+        `*1* — खुले काम देखें\n` +
+        `*2* — मेरी पोस्ट की गई जॉब्स\n` +
+        `*3* — Digital Khata\n` +
+        `*4* — Worker मोड में बदलें\n\n` +
+        `या सीधे बोलकर/लिखकर कहें: _"कल जयपुर में 1 इलेक्ट्रीशियन चाहिए 800 रुपये"_`
+      );
+    }
+    return (
+      `🙏 *नमस्ते${name}! E-Chowk (कारीगर)* में आपका स्वागत है।\n\n` +
+      `*1* — काम खोजें (Open Jobs)\n` +
+      `*2* — मेरा काम (Assigned / Active)\n` +
+      `*3* — Digital Khata & Rating\n` +
+      `*4* — Employer मोड में बदलें\n\n` +
+      `या सीधे बोलकर/लिखकर अपनी प्रोफाइल अपडेट करें या काम खोजें!`
+    );
   }
 
   private async transcribeAudioMedia(mediaId: string): Promise<string> {
